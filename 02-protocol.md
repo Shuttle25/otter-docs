@@ -152,7 +152,8 @@ message Content {
   int64 sent_ms = 10;
 }
 message DataMessage { bytes message_id = 1; string text = 2; GroupContext group = 3;
-                      repeated Attachment attachments = 4; Location location = 5; /* M11 */ }
+                      repeated Attachment attachments = 4; Location location = 5; /* M11 */
+                      FileShare file = 6; /* M13 */ }
 message GroupContext { bytes group_id = 1; }
 ```
 
@@ -185,6 +186,35 @@ message LocationUpdate {       // Content.location_update
   until the stop). An update moves it only if its verified sender authored the start, through the same chat or group
   (in groups a current member; a stop counts also from a former member), the share is live and not stopped, and
   `fix_ms` is newer than the stored fix. Anything else, including an update for an unknown share, is acked and dropped.
+
+**File (M13, D147; app 0.15.0).** One file per message, in 1–11 blob parts:
+
+```proto
+message FileShare {            // in DataMessage.file
+  string name = 1;             // display name; the receiver sanitizes it
+  string mime = 2;             // a hint only; the receiver rewrites it from the sanitized name
+  uint64 size = 3;             // plaintext bytes, 1 .. 1073741824
+  repeated Attachment parts = 4;  // in order; part i holds plaintext [i × 99 MiB, min(size, (i+1) × 99 MiB))
+  bytes thumbnail = 5;         // images only: JPEG, long edge 64 px, ≤ 4 KiB
+  uint32 width = 6; uint32 height = 7;
+  string caption = 8;
+  bool original_photo = 9;     // sent with «Без сжатия»
+}
+```
+
+* **Parts rule**: `parts == ceil(size / 99 MiB)` (1–11), each part is an `Attachment{blob_key, key, digest, size}`
+  like a photo (own random 32-byte key, Tink AES-256-GCM-HKDF streaming with 1 MiB segments, aad = blob key) and its
+  `size` must equal the **exact** ciphertext size of its plaintext slice (≤ 100 MiB). The 99 MiB slice and the Tink
+  parameters are protocol constants: changing either breaks older receivers.
+* **Fallback text**: `text` = «📎 Файл: {name} ({size}) — обновите Otter, чтобы открыть», the caption on the next
+  line. Apps before 0.15.0 ignore `file` and show only this text; 0.15+ hides `text` when `file` is set and shows
+  `FileShare.caption`.
+* **Receiver**: a share that breaks the size, part count, part size or 32-byte key/digest rules shows «Не удалось
+  прочитать файл» and nothing is downloaded. Otherwise the name is sanitized (separators, control, bidi, zero-width
+  and format characters, leading/trailing dots removed; 120 characters keeping the extension; empty → «файл»),
+  `mime` is replaced by the type of the sanitized extension, width/height above 20 000 become 0, a thumbnail is kept
+  only if it is a JPEG ≤ 4 KiB, ≤ 256 px a side, that decodes; fields the app does not know are not stored. Icons,
+  «Открыть в…» and the risky-file warning come from the sanitized extension, never from `mime`.
 
 **Call signaling (M8, D78).** `CallMessage{call_id (16 random bytes, chosen by the caller), oneof kind {offer
 CallOffer{sdp, restart, video = 3 (M10), add_video = 4 (M10)}, answer CallAnswer{sdp, video = 2 (M10)}, candidates IceCandidates{repeated IceCandidate{sdp_mid,
@@ -502,3 +532,17 @@ first; then one ENVELOPE with N recipients.
    further peers. Nothing found → `NOT_FOUND`; the app then shows the coordinates card.
 4. Compatibility: apps before 0.13.0 show the fallback text with the `geo:` line and ignore `location_update`
    (unknown oneof case, acked); a 0.13 app on a node before 0.13.0 gets no map pieces and shows coordinates cards.
+
+### File (M13; D147–D148; app 0.15.0, nodes unchanged)
+1. The sender cuts the file into 99 MiB slices and seals each into its own blob (key, digest, exact ciphertext size);
+   each part gets a `BLOB_META` like a photo but with `expires_ms = created + 7 days`, readers = the peer or the group's
+   frozen recipients. Before sending or sealing the phone needs size + 50 MB free (original photos 2× or 3× while
+   being cleaned).
+2. Message, parts and a **held** outbox row are stored together; parts upload as photos (`blob.create`, `blob.put`,
+   resumable by 256 KiB chunk); the envelope is released only after **every** part is on the node (D48). `QUOTA` on
+   any part → message FAILED, «Повторить» re-uploads with the same record ids.
+3. The receiver stores the checked share (kind `FILE`) with one REMOTE attachment row per part and never downloads
+   automatically. On «Скачать» it fetches every part with `blob.get`, checks size and digest per part and acks each
+   with `blob.ack` (`BLOB_FETCHED`). Nodes delete a part when every reader acked it or after 7 days (D45).
+4. Compatibility: apps before 0.15.0 show the fallback text and never fetch the parts (those expire after 7 days).
+   Nodes see ordinary blobs and envelopes; the 100 MiB per-blob limit and the 2 GiB per-sender quota apply per part.
