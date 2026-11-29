@@ -13,7 +13,7 @@
 | Other crypto | Tink (Ed25519, streaming AEAD), Argon2kt (Argon2id) |
 | Networking | OkHttp WebSocket; libXray AAR for REALITY later (V1.x, D75: REALITY is node-to-node only in V1) |
 | Serialization | protobuf-javalite (generated from shared `/proto`) |
-| Background | WorkManager 2.11 (expedited `wake`, periodic `saver`), FCM (`firebase-messaging`); no persistent foreground service in V1 (D61; bounded exception: `LiveLocationService` only while a live location share is on, M11, D142) |
+| Background | WorkManager 2.11 (expedited `wake`, periodic `saver`), FCM (`firebase-messaging`); no persistent foreground service in V1 (D61; bounded exceptions: `LiveLocationService` only while a live location share is on, M11, D142; `FileTransferService` only while file parts move, M13, D148) |
 | Media | CameraX / system photo picker, Coil (images), Media3 (playback), MediaRecorder (voice, AAC/m4a) |
 | Calls (M8) | WebRTC M150 `io.github.webrtc-sdk:android:150.7871.04` (only in `:feature:calls`), `androidx.core:core-telecom:1.0.1`, CallStyle from `androidx.core` 1.17.0 (D76, D80) |
 | Maps and location (M11) | MapLibre Native Android `org.maplibre.gl:android-sdk:11.13.5` (only in `:feature:location`; bundled style, sprites and glyphs; tiles only through `TileBridge`, D144); `com.google.android.gms:play-services-location:21.4.0` (fused positions when Google Play services exist; platform `LocationManager` otherwise, D142) |
@@ -53,6 +53,8 @@ android/
     calls/                     WebRtcEngine (MediaEngine impl), call screen + view model, audio routing (M8)
     location/                  MapLibre map (OtterMap), TileBridge, MapInit, picker, live map, location bubble,
                                sharing strip (M11)
+    media/                     contact profile, shared media tabs, file opening and risky-file dialog (M13);
+                               used by conversation and groups
 ```
 
 Dependency rule: `feature/*` → `core/*`; core modules never depend on features; `core/network`
@@ -181,6 +183,8 @@ Local only: decrypted on the device; nothing readable goes through Google. `Mess
   (clears the shown notification; never marks read, sends no receipt); `CallNotifier` never reads it, so calls and
   missed calls still ring/show; backups: `BackupConversation.muted = 9`, `BackupSnapshot.news_muted = 14`; a re-key
   merge keeps a mute from either chat; nodes are never told.
+* files (M13, D147): «📎 {name}» (+ «: подпись»), «📎 Файл» when the name is unreadable; chat list «📎 Файл» /
+  «📎 подпись». Lock screen still «Новое сообщение».
 Not in V1: per-chat channels, mute timers, per-contact sounds, a lock-screen preview setting.
 
 ### Calls (M8, D76–D81)
@@ -265,11 +269,12 @@ sender_key_shared(group_id, distribution_id, member)                    who has 
 my_distribution(group_id, distribution_id, since_version)                our sender key; deleted on rotation
 message_recipients(message_local_id, user_id, delivered_ms, read_ms)     frozen recipient set (D23)
 messages(id, conversation_id, sender_id, sent_ms, received_ms, body, quote_id,
-         status{PENDING|SENT|DELIVERED|READ|FAILED}, kind{TEXT|SYSTEM_UNDECRYPTABLE|SYSTEM_GROUP|PHOTO|SYSTEM_RESET|…|CALL|…|LOCATION=9},
+         status{PENDING|SENT|DELIVERED|READ|FAILED}, kind{TEXT|SYSTEM_UNDECRYPTABLE|SYSTEM_GROUP|PHOTO|SYSTEM_RESET|…|CALL|…|LOCATION=9|FILE=10},
          call_outcome, call_duration_s)                                        call columns: M8 (DB v8)
-attachments(id, message_local_id UNIQUE, blob_key, key, digest, size, mime, width, height, thumb, file,
+attachments(id, message_local_id, part_index, blob_key, key, digest, size, mime, width, height, thumb, file,
             state{UPLOADING|UPLOADED|UPLOAD_FAILED|REMOTE|QUEUED|DOWNLOADED|FAILED|GONE|NOT_IN_BACKUP}, done_chunks, auto,
-            meta_record, ack_pending, attempts, next_attempt_ms)                 M4 (DB v5)
+            meta_record, ack_pending, attempts, next_attempt_ms)                 M4 (DB v5); part_index and
+                                                     UNIQUE(message_local_id, part_index): M13 (DB v13, D147)
 receipts(message_id, user_id, type, at)
 outbox(record_id, raw_content, recipients, attempts, next_attempt, state, expires_ms)    expires_ms: M8 (DB v8, D78);
                                                          honoured for group items too since M11 (D140)
@@ -297,7 +302,7 @@ Visual design, tokens, copy and behaviour: **[10 — design guidelines](10-otter
 3. **Conversation**: bubbles, PENDING/SENT/DELIVERED/READ/FAILED, reply-quote, **photo** from
    gallery or camera (one per send, preview with caption), image viewer, long-press menu
    (reply, copy, delete-for-me; photo: reply, save to gallery, delete-for-me), "Message info"
-   with per-recipient group delivery. **No** file picker, voice, reactions, typing in V1. Since M8 a 1:1 chat has a
+   with per-recipient group delivery. **No** voice, reactions, typing in V1; files since M13 (D147, below). Since M8 a 1:1 chat has a
    call button in the top bar and call lines in the message list (D80); there is no «Звонки» tab.
 4. **Family (members directory)**: in the new-chat picker and in Settings → Семья; since M9.5 only the catalog
    (D136, see "Member privacy" below), with a search field and «Найти @name»; profile →
@@ -584,3 +589,70 @@ image attachment as REMOTE), `PhotoLoader` (decrypt + bounded sampled decode int
 photo bubbles with honest states, `PhotoViewerScreen` (zoom), Settings → «Фото и память». No Coil/CameraX: system
 picker and camera app, `BitmapFactory`.
 
+### Files (M13, D147–D148; app 0.15.0 (19))
+* **Limits and names** (`core/data/media`): `FileLimits` (`MAX_FILE` 1 GiB, `SLICE` 99 MiB — a protocol constant,
+  `MAX_PARTS` 11, `MAX_PART_CIPHERTEXT` 100 MiB, `PART_TTL_MS` 7 days, `MAX_NAME` 120, `FREE_SPACE_MARGIN` 50 MB).
+  `FileNames`: `sanitize`, `kind` (document, PDF, table, archive, audio, video, app, image, other), `risky`,
+  `mimeFor` (from the extension; unknown → `application/octet-stream`), `fallbackText`, `humanSize` («2,4 МБ»).
+* **Send**: `FileSealer` cuts the source into `SLICE` slices and seals each with `BlobCipher` into its own part file
+  (own key, digest, exact `ciphertextSize`); `MessageRepository.sendFile` checks size (> 1 GiB → `TooLarge`, 0 →
+  `Empty`) and free space (size + 50 MB), stores message (kind `FILE`, `system_data` = the share without part keys,
+  `body` = caption), one `attachments` row per part (`part_index`) and a held outbox row with the fallback text.
+  `MediaTransfers` uploads each part like a photo but signs `BLOB_META` with the 7-day TTL and releases the envelope
+  only when every part is UPLOADED. Cancel deletes the message and its part files; retry re-uploads failed parts.
+* **Original photos** («Без сжатия»): `sendOriginalPhoto` names the file `IMG_yyyyMMdd_HHmmss.<type>` and cleans it
+  with `ExifStripper` (streaming; JPEG allow-list APP0, APP2 ICC, APP14 and image segments cut at EOI, so motion-photo
+  video and MPF images go; PNG without `eXIf`/`tEXt`/`zTXt`/`iTXt`; WebP without `EXIF`/`XMP `; then only orientation,
+  date/time incl. `OffsetTime*`/`SubSecTime*` and exposure tags are written back). An Otter-owned file is cleaned in
+  place (needs 2× its size free), any other is copied to `cacheDir/strip` first (3×). Unsupported formats or parse
+  failures return `NeedsChoice` → «Сжать» / «Отправить как есть» / «Отмена» (`StripChoiceDialog`).
+* **Receive**: `IncomingAttachments` runs `FileShareCheck` (D147 rules; name sanitized, mime from the name,
+  dimensions clamped, thumbnail only a JPEG ≤ 4 KiB / ≤ 256 px that decodes, unknown fields dropped by
+  `stored()`), then `insertParts` stores every part as REMOTE (`auto = false`). An invalid share is a FILE message
+  without parts («Не удалось прочитать файл»). `MediaTransfers.download` never calls the gallery saver for FILE parts.
+* **Download** (`MediaRepository` = `FileStore`): `download` queues every REMOTE/FAILED part only when the phone has
+  room for them + 50 MB (`DownloadResult.NoSpace` → «Недостаточно места на телефоне»); parts resume by 256 KiB chunks,
+  are digest-checked and acked per part; NOT_FOUND → GONE («Файл больше недоступен — попросите отправить снова»).
+* **Opening** (`app/.../files/FileContentProvider`, authority `${applicationId}.filecontent`, not exported,
+  `grantUriPermissions`): `content://…/<localId>/<name>`; `openFile` returns
+  `StorageManager.openProxyFileDescriptor` whose `PlainCallback` reads through `MultiPartReader` (Tink seekable
+  decrypting channel, one part open at a time, across part boundaries) on one handler thread; no plaintext on disk; a
+  damaged part reads as EIO. `getType` and «Открыть в…» use `FileNames.mimeFor`. `LockGrants` revokes all grants
+  only through the app lock: on return to a locked app, when the lock is turned on, and at process start with the
+  lock on; closing a chat revokes nothing, open descriptors keep reading.
+* **Save and share**: `DownloadsSaver` writes the plaintext to MediaStore Downloads (Android 10+) or `Download/` with
+  `WRITE_EXTERNAL_STORAGE` on 8–9, « (2)» on name collisions; «Поделиться» sends the provider URI with a read grant.
+* **Transfer service** (`app/.../files`, D148): `FileTransferService` (`dataSync|shortService`, not sticky, channel
+  «Передача файлов», «Отправка файла · N %» / «Загрузка файла · N %» + «Отменить»). It observes
+  `AttachmentDao` file parts that move (photos excluded; parts with `attempts ≥ 3` (`TransferStall.ATTEMPTS`) are
+  stalled and leave the set until a chunk goes through) and holds the `transfer` lease (`TransferLink` →
+  `SyncEngine.acquire`) only while that set is not empty; empty → release and `stopSelf`, nothing posted after stop.
+  `onTimeout` (Android 14 `shortService`, Android 15 `dataSync` limit) stops at once. `TransferWatcher` (started by
+  `OtterApp`) starts the service when parts move and no service holds the lease, also on every app foreground after
+  a refused background start.
+* **Backups** (D55): `SnapshotCodec` exports a FILE message with the fallback text as the body and the share without
+  parts; no part keys or files. Import re-checks the share (`checkStored`) and adds one NOT_IN_BACKUP row: «Файл не
+  входит в резервную копию» (original photos keep their thumbnail).
+* **Room v13** (AutoMigration 12 → 13): `attachments.part_index INTEGER NOT NULL DEFAULT 0`, unique index
+  `(message_local_id, part_index)`; `MessageKind.FILE = 10`.
+* **UI** (`:feature:conversation`): 📎 menu «Фото» / «Файл» / «Местоположение»; `FilePreviewSheet` (name, size, type
+  icon, caption); `FileBubble` with download, progress, open, retry, gone, not-in-backup and invalid states; risky
+  received files ask `RiskyFileDialog` first; message menu adds «Сохранить в Загрузки» and «Поделиться»; photo
+  preview switch «Без сжатия».
+
+### Contact profile and shared media (M13, D149; `:feature:media`)
+* `SharedMedia` (`core/data/media`) reads a chat's photos (PHOTO and original-photo FILE messages), files, links
+  (`TextLinks`: `http(s)://` URLs with balanced brackets, lower-case scheme, and `@username` mentions not inside URLs or
+  e-mail addresses) and places (M11 pins and live shares), newest first, off the main thread; deleted messages drop
+  out. Month sections «Ноябрь 2026».
+* `ContactProfileScreen` (+ VM): avatar 88 dp (`Dimens.avatarContactProfile`), name, @username, «Позвонить» (D80 call
+  flow, push and microphone checks), «Без звука» / «Включить уведомления» (D146, snackbar), `MediaSummaryCard`
+  (`core/ui`, 4 previews decoded off the main thread) and the per-kind rows. Opened from the 1:1 chat header; the
+  news chat has no profile.
+* `SharedMediaScreen` (+ VM): «Вложения» with tabs Фото · Файлы · Ссылки · Места, each keeping its scroll; photos
+  in a 3-column grid, files with «Поиск по названию» (local, by name), links and places. Taps behave as in the chat;
+  the photo viewer gets «Показать в чате» (scrolls the chat to the message).
+* `GroupInfoScreen` shows the same summary card first after the header. `:feature:conversation` and
+  `:feature:groups` depend on `:feature:media` (`FileOpening`: risky dialog, kind icons, file taps).
+* Tests: Robolectric + Roborazzi screenshots (light and dark) of the profile, group card, each tab, file bubble
+  states, transfer notification.
