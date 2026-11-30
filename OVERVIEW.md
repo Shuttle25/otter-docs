@@ -126,28 +126,28 @@ Room schema JSON) is shown but not counted. This section and «Development time�
 | Go | 15 336 | 19 281 | 34 617 |
 | Shell | 1 549 | 1 247 | 2 796 |
 | Markdown | 823 | — | 823 |
-| Protobuf | 762 | — | 762 |
+| Protobuf | 776 | — | 776 |
 | SQL | 114 | — | 114 |
 | TOML | 38 | — | 38 |
 | YAML | 11 | — | 11 |
 | HTML | 5 | — | 5 |
-| **Total** | **18 638** | **20 528** | **39 166** |
-| *Generated Go (not counted)* | *8 314* | | |
+| **Total** | **18 652** | **20 528** | **39 180** |
+| *Generated Go (not counted)* | *8 514* | | |
 
 ### otter-android — Android app and shared engine
 
 | Language | Code | Tests | Total |
 |---|---:|---:|---:|
-| Kotlin | 25 165 | 23 661 | 48 826 |
-| XML (resources) | 1 531 | 5 | 1 536 |
-| Markdown | 1 125 | — | 1 125 |
-| Protobuf | 762 | — | 762 |
+| Kotlin | 25 987 | 24 743 | 50 730 |
+| XML (resources) | 1 577 | 5 | 1 582 |
+| Markdown | 1 175 | — | 1 175 |
+| Protobuf | 776 | — | 776 |
 | Kotlin (Gradle scripts) | 595 | — | 595 |
 | Python | 196 | — | 196 |
 | Shell | 129 | — | 129 |
 | TOML | 126 | — | 126 |
-| **Total** | **29 629** | **23 666** | **53 295** |
-| *Generated JSON (not counted)* | *12 550* | | |
+| **Total** | **30 561** | **24 748** | **55 309** |
+| *Generated JSON (not counted)* | *13 962* | | |
 
 ### otter-desktop — desktop client
 
@@ -164,22 +164,22 @@ Room schema JSON) is shown but not counted. This section and «Development time�
 
 | Language | Code | Tests | Total |
 |---|---:|---:|---:|
-| Markdown | 57 323 | — | 57 323 |
+| Markdown | 57 357 | — | 57 357 |
 | Python | 122 | — | 122 |
 | Shell | 118 | — | 118 |
 | TOML | 3 | — | 3 |
-| **Total** | **57 566** | **0** | **57 566** |
+| **Total** | **57 600** | **0** | **57 600** |
 
 ### All repositories
 
 | Language | Code | Tests |
 |---|---:|---:|
-| Kotlin | 36 159 | 29 354 |
-| Markdown | 60 860 | — |
+| Kotlin | 36 981 | 30 436 |
+| Markdown | 60 944 | — |
 | Go | 15 336 | 19 281 |
 | Shell | 1 796 | 1 247 |
-| XML (resources) | 2 481 | 5 |
-| Protobuf | 1 524 | — |
+| XML (resources) | 2 527 | 5 |
+| Protobuf | 1 552 | — |
 | Kotlin (Gradle scripts) | 695 | — |
 | Python | 318 | — |
 | TOML | 208 | — |
@@ -187,18 +187,18 @@ Room schema JSON) is shown but not counted. This section and «Development time�
 | YAML | 11 | — |
 | HTML | 5 | — |
 
-About **53 000 lines of application code and 50 000 lines of tests** (Kotlin, Go, Shell), plus 61 000 lines of documentation, specs and plans.
+About **54 000 lines of application code and 51 000 lines of tests** (Kotlin, Go, Shell), plus 61 000 lines of documentation, specs and plans.
 
 ## Development time
 
 | Repository | First commit | Last commit | Commits | Days with commits |
 |---|---|---|---:|---:|
-| otter-server | 2026-11-10 | 2026-11-29 | 203 | 13 |
-| otter-android | 2026-11-10 | 2026-11-30 | 303 | 14 |
+| otter-server | 2026-11-10 | 2026-11-30 | 205 | 14 |
+| otter-android | 2026-11-10 | 2026-11-30 | 315 | 14 |
 | otter-desktop | 2026-11-29 | 2026-11-29 | 49 | 1 |
-| otter-docs | 2026-11-12 | 2026-11-30 | 111 | 12 |
+| otter-docs | 2026-11-12 | 2026-11-30 | 115 | 12 |
 
-From the first to the latest commit: **21 calendar days** (2026-11-10 → 2026-11-30), of which **14** had commits; **666 commits** in 4 repositories.
+From the first to the latest commit: **21 calendar days** (2026-11-10 → 2026-11-30), of which **14** had commits; **684 commits** in 4 repositories.
 <!-- stats:end -->
 
 The design discussion that produced the decisions log
