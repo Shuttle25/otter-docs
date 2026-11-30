@@ -147,6 +147,7 @@ message Content {
     SessionReset          session_reset = 5; // M6, D53: "I was restored, start a new session" (empty)
     CallMessage           call         = 6; // M8, D78: 1:1 call signaling
     LocationUpdate        location_update = 7; // M11, D140: a position of a live share (never shown as a message)
+    PinMessage            pin          = 8; // M15, D161: pin/unpin a message for everyone in the chat
     // Profiles travel in the directory, not in E2E content (D14/D39).
   }
   int64 sent_ms = 10;
@@ -532,6 +533,25 @@ first; then one ENVELOPE with N recipients.
    further peers. Nothing found → `NOT_FOUND`; the app then shows the coordinates card.
 4. Compatibility: apps before 0.13.0 show the fallback text with the `geo:` line and ignore `location_update`
    (unknown oneof case, acked); a 0.13 app on a node before 0.13.0 gets no map pieces and shows coordinates cards.
+
+### Pinned messages (M15; D161; app 0.18.0, nodes unchanged)
+
+```proto
+message PinMessage {       // Content.pin: not urgent, no receipts, never shown as a message, never creates a chat
+  bytes message_id = 1;    // the pinned message's DataMessage.message_id
+  bytes author = 2;        // that message's sender user id
+  bool pinned = 3;         // true = pin, false = unpin
+  GroupContext group = 4;  // set in groups (SENDER_KEY envelope)
+}
+```
+1. Sent like `LocationUpdate`: 1:1 as a Signal envelope to the peer, in a group through the group outbox (sender key).
+2. Receiver checks: 1:1 — the chat with the sender exists, the target is in that chat, `author` is me or the sender;
+   group — I and the sender are current members, the target is a message of that group's chat. A target not yet
+   received becomes a pending pin (≤ 50 per chat, 7 days) applied when the message arrives. `sent_ms` is clamped to
+   now + 5 min; an event not newer than the stored one for that message is ignored (an old pin can't undo a newer unpin).
+3. At most 10 visible pins per chat; the order (`pinned_ms` desc, then message id) is the same on every phone, so all
+   drop the same oldest pin without extra messages.
+4. Compatibility: apps before 0.18.0 ignore `pin` (unknown oneof case, acked); nodes see an ordinary envelope.
 
 ### File (M13; D147–D148; app 0.15.0, nodes unchanged)
 1. The sender cuts the file into 99 MiB slices and seals each into its own blob (key, digest, exact ciphertext size);
