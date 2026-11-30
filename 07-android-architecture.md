@@ -656,3 +656,18 @@ picker and camera app, `BitmapFactory`.
   `:feature:groups` depend on `:feature:media` (`FileOpening`: risky dialog, kind icons, file taps).
 * Tests: Robolectric + Roborazzi screenshots (light and dark) of the profile, group card, each tab, file bubble
   states, transfer notification.
+
+### Pinned messages (M15, D161; app 0.18.0 (22))
+
+* Room v14 (AutoMigration 13 → 14): table `pins` (PK `conversation_id` + `message_id`, FK → `conversations` with
+  cascade — the first foreign key, so Room now enforces foreign keys; never REPLACE a conversation row). Columns
+  `author, shared, hidden, active, pinned_by, pinned_ms, updated_ms, pending`. Visible = active, not hidden, not pending.
+* `core/data/.../pins/`: pure `PinRules` (conflict rule, clamp, 10-cap order, pending limits) and `PinRepository`
+  (`PinStore` for the UI: `observe`, `pin`, `unpin`; `onIncoming` from `MailboxReceiver` (before the chat-creating
+  path) and `GroupReceiver.place` (never parked); `onMessageStored` applies pending pins). Hostile-node tests in
+  `PinRepositoryTest`.
+* System lines: `MessageKind.SYSTEM_PIN = 11`, `sender_id` = actor, `system_data` = the `PinMessage`; read and silent;
+  `ConversationDao.observeSummaries` skips them for the chat-list preview.
+* UI (`:feature:conversation`): long-press «Закрепить» / «Открепить», `PinChoiceDialog` / `UnpinChoiceDialog`, `PinStrip`
+  under the top bar (tap = jump + highlight, then the next older pin), `PinnedListScreen` (route `pins/{cid}`).
+* Backup: `BackupSnapshot.pins` (pending pins and news-chat pins are not backed up).
