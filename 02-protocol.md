@@ -148,6 +148,7 @@ message Content {
     CallMessage           call         = 6; // M8, D78: 1:1 call signaling
     LocationUpdate        location_update = 7; // M11, D140: a position of a live share (never shown as a message)
     PinMessage            pin          = 8; // M15, D161: pin/unpin a message for everyone in the chat
+    ProfileUpdate         profile      = 9; // M16, D162: the sender's profile photo
     // Profiles travel in the directory, not in E2E content (D14/D39).
   }
   int64 sent_ms = 10;
@@ -533,6 +534,26 @@ first; then one ENVELOPE with N recipients.
    further peers. Nothing found → `NOT_FOUND`; the app then shows the coordinates card.
 4. Compatibility: apps before 0.13.0 show the fallback text with the `geo:` line and ignore `location_update`
    (unknown oneof case, acked); a 0.13 app on a node before 0.13.0 gets no map pieces and shows coordinates cards.
+
+### Profile photos (M16; D162; app 0.19.0, nodes unchanged)
+
+```proto
+message ProfileUpdate {     // Content.profile: not urgent, no receipts, never shown as a message, never creates a chat
+  uint64 version = 1;       // sender's change time in ms; receivers keep only a larger version
+  bytes avatar_jpeg = 2;    // JPEG, 64..640 px each side, <= 96 KiB; empty with removed = true
+  bool removed = 3;         // photo deleted
+  GroupContext group = 4;   // set when sent to a group (SENDER_KEY envelope)
+}
+```
+1. Sent on change to every 1:1 peer that already has the chat with us and to every group I'm in (record expiry 30 days),
+   and before my next `DataMessage` to any target that has an older version (`avatar_sent`; a group's entry resets
+   when it gains a member, so new members get the photo with my next group message).
+2. Receiver checks: the sender is a verified, non-revoked contact; 1:1 — we have a chat or share a group where both are
+   members; group — I and the sender are current members. `version` > stored and ≤ now + 1 day; the JPEG header
+   (SOF0/1/2) says 64..640 × 64..640 and the payload is ≤ 96 KiB; anything else is dropped. `removed` stores a
+   tombstone. A revoked account's photo is deleted.
+3. Compatibility: apps before 0.19.0 ignore `profile` (unknown oneof case, acked); nodes see an ordinary envelope
+   (a 96 KiB photo fits `MaxEnvelopeContent`).
 
 ### Pinned messages (M15; D161; app 0.18.0, nodes unchanged)
 

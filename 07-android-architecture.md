@@ -671,3 +671,19 @@ picker and camera app, `BitmapFactory`.
 * UI (`:feature:conversation`): long-press «Закрепить» / «Открепить», `PinChoiceDialog` / `UnpinChoiceDialog`, `PinStrip`
   under the top bar (tap = jump + highlight, then the next older pin), `PinnedListScreen` (route `pins/{cid}`).
 * Backup: `BackupSnapshot.pins` (pending pins and news-chat pins are not backed up).
+
+### Profile photos (M16, D162; app 0.19.0 (23))
+
+* Room v15 (AutoMigration 14 → 15): `avatars(user_id PK, version, jpeg NULL, updated_ms)` (my own row too; null jpeg =
+  removed) and `avatar_sent(target, is_group, version)`.
+* `core/data/.../avatar/`: pure `JpegHeader` + `AvatarRules` (size and header checks, also run on the desktop JVM);
+  `AvatarRepository` (`setMine`, `removeMine`, `observePhotos`, incoming checks with hostile tests) and `AvatarSender`
+  (fan-out on change, catch-up inside the `MessageRepository` transactions before each DataMessage; 1:1 targets only
+  once the peer has the chat). `GroupApplier` resets a group's `avatar_sent` when it gains a member;
+  `GroupRevocations` deletes revoked accounts' photos.
+* Display: `LocalAvatarPhotos` (core/ui) provided at the activity roots from an app-level cache that decodes the stored
+  JPEGs at ≤ 256 px off the main thread; `OtterAvatar` draws the photo for people, initials otherwise. Full-size viewer
+  loads the 640 px JPEG on demand.
+* Profile: photo sheet in Settings → Профиль; the M14 `PhotoEditorScreen` in round 1:1 mode.
+* Backup: `BackupSnapshot.avatars`; `avatar_sent` is not backed up, so after a restore my next message to each target
+  sends my photo once.
