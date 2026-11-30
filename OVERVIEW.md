@@ -164,24 +164,25 @@ Room schema JSON) is shown but not counted. This section and «Development time�
 
 | Language | Code | Tests | Total |
 |---|---:|---:|---:|
-| Markdown | 57 300 | — | 57 300 |
+| Markdown | 57 323 | — | 57 323 |
+| Python | 122 | — | 122 |
 | Shell | 118 | — | 118 |
 | TOML | 3 | — | 3 |
-| **Total** | **57 421** | **0** | **57 421** |
+| **Total** | **57 566** | **0** | **57 566** |
 
 ### All repositories
 
 | Language | Code | Tests |
 |---|---:|---:|
 | Kotlin | 36 159 | 29 354 |
-| Markdown | 60 837 | — |
+| Markdown | 60 860 | — |
 | Go | 15 336 | 19 281 |
 | Shell | 1 796 | 1 247 |
 | XML (resources) | 2 481 | 5 |
 | Protobuf | 1 524 | — |
 | Kotlin (Gradle scripts) | 695 | — |
+| Python | 318 | — |
 | TOML | 208 | — |
-| Python | 196 | — |
 | SQL | 114 | — |
 | YAML | 11 | — |
 | HTML | 5 | — |
@@ -195,9 +196,9 @@ About **53 000 lines of application code and 50 000 lines of tests** (Kotlin, Go
 | otter-server | 2026-11-10 | 2026-11-29 | 203 | 13 |
 | otter-android | 2026-11-10 | 2026-11-30 | 303 | 14 |
 | otter-desktop | 2026-11-29 | 2026-11-29 | 49 | 1 |
-| otter-docs | 2026-11-12 | 2026-11-30 | 110 | 12 |
+| otter-docs | 2026-11-12 | 2026-11-30 | 111 | 12 |
 
-From the first to the latest commit: **21 calendar days** (2026-11-10 → 2026-11-30), of which **14** had commits; **665 commits** in 4 repositories.
+From the first to the latest commit: **21 calendar days** (2026-11-10 → 2026-11-30), of which **14** had commits; **666 commits** in 4 repositories.
 <!-- stats:end -->
 
 The design discussion that produced the decisions log
