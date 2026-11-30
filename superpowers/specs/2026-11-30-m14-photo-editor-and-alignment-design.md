@@ -27,12 +27,12 @@ sent end-to-end encrypted; nodes never see them; reuses the M14 crop editor with
   - the photo, fit in the free space, with a **crop frame**: white 2 dp border, four L-shaped corner handles and four
     edge handles (touch targets 48 dp), outside of the frame dimmed 55 % black; rule-of-thirds lines appear only while
     a finger is down;
-  - pinch to zoom (1×…8× of the fit scale) and drag the photo under the frame; the photo always covers the frame
-    (it can't be dragged so that empty space shows inside the frame);
+  - dragging inside the frame moves the frame; a corner or edge handle resizes it; it never leaves the photo;
+  - two-finger pinch zooms the view 1×…4× (and pans while zoomed) to make fine crops; the zoom is only a view;
   - a row of ratio chips (single choice, horizontally scrollable): **Свободно · Исходный · 1:1 · 4:3 · 3:4 · 16:9**;
     default Свободно, frame = whole photo;
-  - bottom: **«Повернуть»** (rotate 90° counter-clockwise; the frame turns with the photo, a fixed ratio swaps to its
-    inverse, e.g. 4:3 → 3:4) and **«Отразить»** (mirror left↔right).
+  - bottom: **«Повернуть»** (rotate 90° counter-clockwise; the frame turns with the photo; 4:3 ↔ 3:4 swap, 1:1 and
+    Исходный stay, 16:9 becomes Свободно (the turned frame is kept)) and **«Отразить»** (mirror left↔right).
 - «Готово» returns to the preview, which shows the edited photo and a small line «Изменено» at the bottom-left of the
   photo. «Изменить» again reopens the editor on the same settings (not on a re-encoded copy, so nothing degrades).
 - «Отмена» or system Back leaves the editor without changes. Leaving the preview drops the edit.
@@ -50,14 +50,15 @@ sent end-to-end encrypted; nodes never see them; reuses the M14 crop editor with
 - Editor UI `PhotoEditorScreen` (`feature/conversation`): works on the ≤ 2048 px preview bitmap already decoded by
   `PhotoPreview`; draws with Compose `Canvas` + `pointerInput` (`detectTransformGestures` for zoom/pan, drag detectors
   for handles). No new library.
-- Sending: `PhotoPrep.prepare(source, maxEdge, edit: PhotoEdit?)` applies the edit to the **full-resolution** source:
+- Sending: `PhotoPrep.prepare(source, maxEdge, edit: PhotoEdit?, quality)` (a default body keeps the desktop's `DesktopPhotoPrep` compiling) applies the edit to the **full-resolution** source:
   map the crop back to source pixels (undo flip/rotation/EXIF), decode only that region with `BitmapRegionDecoder`
   (with `inSampleSize` so the decoded region's long edge stays ≥ target), then rotate/flip with a `Matrix`, scale to
-  `maxEdge` (1600 px as today, or full size for «Без сжатия»), encode JPEG. Peak memory stays near one target-size
+  `maxEdge` (2560 px as today, `PhotoPrep.MAX_EDGE`), encode JPEG. Peak memory stays near one target-size
   bitmap.
-- **«Без сжатия» + edit**: the edited photo is sent at full resolution of the crop as **JPEG quality 95** through the
-  normal photo path (not `ExifStripper`); the «Сжать / Отправить как есть» dialog (M13 `StripChoiceDialog`) is not
-  shown, because nothing of the original file is kept. An unedited original photo behaves exactly as in M13.
+- **«Без сжатия» + edit**: the edited photo is rendered as **JPEG quality 95, long edge ≤ 4096 px** (memory stays
+  bounded on 50 MP cameras) into a temp file and sent as an original photo (M13 FILE path) with `asIs = true` — it is
+  already re-encoded without metadata, so the «Сжать / Отправить как есть» dialog (M13 `StripChoiceDialog`) is not
+  shown; the temp file is deleted after sealing. An unedited original photo behaves exactly as in M13.
 - Re-encoding means no EXIF at all in an edited photo (no location, no camera details) — same guarantee as today.
 - Errors: a source that can't be decoded region-wise (e.g. some HEIF) falls back to a full decode with `inSampleSize`;
   if that fails, a snackbar «Не удалось изменить фото» and the editor stays open.
