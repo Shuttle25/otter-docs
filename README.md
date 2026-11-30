@@ -9,6 +9,9 @@ Status: **in development** — milestones M0–M11 (incl. M1.5, M1.6, M6.5, M9.0
 (1:1 video calls, server and app 0.12.0) with real-network checks and the rollout open; M11 (location sharing, server
 and app 0.13.0) built, the owner's phone test, rollout and merge open. Details per milestone in [09](09-roadmap.md).
 
+**Start here:** [OVERVIEW.md](OVERVIEW.md) — what the messenger is, its cryptography, what works today, platforms,
+code size and development time.
+
 Code: [otter-server](https://github.com/Shuttle25/otter-server) (Go node + admin tools) and
 [otter-android](https://github.com/Shuttle25/otter-android) (Android app). Implementation plans for each milestone are in
 [`superpowers/plans/`](superpowers/plans), design specs in [`superpowers/specs/`](superpowers/specs).
