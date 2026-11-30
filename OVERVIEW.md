@@ -80,6 +80,8 @@ Milestones are listed in the [roadmap](09-roadmap.md); everything below is built
 - Files of any type up to 1 GiB, background transfer with progress, open/save/share, risky-file warnings.
 - Location: one-time pin or live sharing (15 min … until stopped) on an in-app map whose tiles come through the nodes.
 - Contact profile and per-chat «Вложения»: photos, files, links and places.
+- Photo editor before sending: crop (free, original, 1:1, 4:3, 3:4, 16:9), rotate and mirror; the edit is applied once
+  to the full-size photo and the result carries no metadata.
 - «Новости Выдры»: signed announcements from the network owner and in-app APK updates served by the nodes.
 
 **Calls**
@@ -97,78 +99,94 @@ Milestones are listed in the [roadmap](09-roadmap.md); everything below is built
 - Node admin tooling: one-command deploy, add-node, upgrade-all, status, hardening check, disk-floor protection,
   per-user quotas and per-IP limits, release pipeline for the APK and news.
 
-**In progress / planned next:** a photo editor (crop, rotate, mirror) and a UI alignment pass (M14), pinned messages
-(M15), end-to-end encrypted profile photos (M16), desktop installers and updates (DSK3). Group calls and
+**In progress / planned next:** pinned messages (M15), end-to-end encrypted profile photos (M16), desktop installers
+and updates (DSK3). Group calls and
 multi-device accounts are V2 ideas.
 
 ## Supported platforms
 
 | Component | Platform | State |
 |---|---|---|
-| **Android app** (`otter-android`) | Android 8.0+ (API 26), target API 36; 64-bit ARM phones (arm64-v8a) since 0.13.0; distributed as a signed APK from the nodes (no Google Play), Google services optional | App 0.15.0 in use; 0.16.0 on main (engine split for the desktop) |
+| **Android app** (`otter-android`) | Android 8.0+ (API 26), target API 36; 64-bit ARM phones (arm64-v8a) since 0.13.0; distributed as a signed APK from the nodes (no Google Play), Google services optional | App 0.15.0 in use; 0.17.0 on main (photo editor, alignment pass) |
 | **Node** (`otter-server`) | Linux x86-64 and ARM64 servers, single static Go binary under systemd; embedded TURN relay and Xray-core | Server 0.13.0 on the nodes |
 | **Admin tools** (`otter-server`) | Linux (`otter-admin` CLI and deploy scripts, run from the owner's computer) | Shipped with the server |
-| **Desktop app** (`otter-desktop`) | Ubuntu Linux x86-64 (Windows x86-64 builds, not yet tested); Compose Multiplatform, its own account, same engine as the phone | 0.1.0 (DSK2) |
+| **Desktop app** (`otter-desktop`) | Ubuntu Linux x86-64 (Windows x86-64 builds, not yet tested); Compose Multiplatform, its own account, same engine as the phone | 0.1.0 (DSK2), Linux tray icon |
 
 ## Code size
 
-Non-blank lines of code in each repository (`git ls-files`, main branch, 2026-11-30). Generated code (protobuf
-`*.pb.go`, Room schema JSON) is not counted in the totals and shown separately.
+Non-blank lines in each repository's main branch. Tests are counted separately; generated code (protobuf `*.pb.go`,
+Room schema JSON) is shown but not counted. This section and «Development time» are regenerated after every merge by
+`scripts/overview-stats.py`.
 
+<!-- stats:begin -->
 ### otter-server — Go node and admin tools
 
 | Language | Code | Tests | Total |
 |---|---:|---:|---:|
 | Go | 15 336 | 19 281 | 34 617 |
-| Shell (deploy and ops scripts) | 1 549 | 1 247 | 2 796 |
-| Protobuf (wire format, shared with the apps) | 762 | — | 762 |
-| SQL (migrations) | 114 | — | 114 |
-| Markdown, TOML, YAML, HTML | 877 | — | 877 |
+| Shell | 1 549 | 1 247 | 2 796 |
+| Markdown | 823 | — | 823 |
+| Protobuf | 762 | — | 762 |
+| SQL | 114 | — | 114 |
+| TOML | 38 | — | 38 |
+| YAML | 11 | — | 11 |
+| HTML | 5 | — | 5 |
 | **Total** | **18 638** | **20 528** | **39 166** |
-| *Generated Go (protobuf)* | *8 314* | | |
+| *Generated Go (not counted)* | *8 314* | | |
 
 ### otter-android — Android app and shared engine
 
 | Language | Code | Tests | Total |
 |---|---:|---:|---:|
 | Kotlin | 25 165 | 23 661 | 48 826 |
-| XML (Android resources, strings ru/en) | 1 531 | 5 | 1 536 |
-| Protobuf (copy of the server's) | 762 | — | 762 |
-| Kotlin Gradle scripts | 595 | — | 595 |
-| Python, Shell, TOML | 451 | — | 451 |
+| XML (resources) | 1 531 | 5 | 1 536 |
 | Markdown | 1 125 | — | 1 125 |
+| Protobuf | 762 | — | 762 |
+| Kotlin (Gradle scripts) | 595 | — | 595 |
+| Python | 196 | — | 196 |
+| Shell | 129 | — | 129 |
+| TOML | 126 | — | 126 |
 | **Total** | **29 629** | **23 666** | **53 295** |
+| *Generated JSON (not counted)* | *12 550* | | |
 
 ### otter-desktop — desktop client
 
 | Language | Code | Tests | Total |
 |---|---:|---:|---:|
 | Kotlin | 10 994 | 5 693 | 16 687 |
-| XML (resources) | 950 | — | 950 |
-| Kotlin Gradle scripts, TOML | 141 | — | 141 |
 | Markdown | 1 589 | — | 1 589 |
+| XML (resources) | 950 | — | 950 |
+| Kotlin (Gradle scripts) | 100 | — | 100 |
+| TOML | 41 | — | 41 |
 | **Total** | **13 674** | **5 693** | **19 367** |
 
-### otter-docs — design and plans
+### otter-docs — design documents, specs and plans
 
-| Language | Lines |
-|---|---:|
-| Markdown (12 design documents, decisions log, specs and implementation plans per milestone) | 57 152 |
-| Shell, TOML | 121 |
-| **Total** | **57 273** |
+| Language | Code | Tests | Total |
+|---|---:|---:|---:|
+| Markdown | 57 300 | — | 57 300 |
+| Shell | 118 | — | 118 |
+| TOML | 3 | — | 3 |
+| **Total** | **57 421** | **0** | **57 421** |
 
 ### All repositories
 
 | Language | Code | Tests |
 |---|---:|---:|
-| Kotlin (Android + desktop) | 36 159 | 29 354 |
+| Kotlin | 36 159 | 29 354 |
+| Markdown | 60 837 | — |
 | Go | 15 336 | 19 281 |
 | Shell | 1 796 | 1 247 |
-| Protobuf | 762 (one schema, copied to the app) | — |
-| Markdown (docs, specs, plans, READMEs) | 60 689 | — |
+| XML (resources) | 2 481 | 5 |
+| Protobuf | 1 524 | — |
+| Kotlin (Gradle scripts) | 695 | — |
+| TOML | 208 | — |
+| Python | 196 | — |
+| SQL | 114 | — |
+| YAML | 11 | — |
+| HTML | 5 | — |
 
-About **53 000 lines of application code and 50 000 lines of tests** (Kotlin + Go + Shell), plus 61 000 lines of
-design documentation and plans.
+About **53 000 lines of application code and 50 000 lines of tests** (Kotlin, Go, Shell), plus 61 000 lines of documentation, specs and plans.
 
 ## Development time
 
@@ -176,11 +194,13 @@ design documentation and plans.
 |---|---|---|---:|---:|
 | otter-server | 2026-11-10 | 2026-11-29 | 203 | 13 |
 | otter-android | 2026-11-10 | 2026-11-30 | 303 | 14 |
-| otter-docs | 2026-11-12 | 2026-11-30 | 109 | 12 |
-| otter-desktop | 2026-11-29 | 2026-11-29 | 48 | 1 |
+| otter-desktop | 2026-11-29 | 2026-11-29 | 49 | 1 |
+| otter-docs | 2026-11-12 | 2026-11-30 | 110 | 12 |
 
-From the first commit to this page: **21 calendar days** (2026-11-10 → 2026-11-30), of which **14 were working
-days** with commits, **663 commits** in four repositories. The design discussion that produced the decisions log
+From the first to the latest commit: **21 calendar days** (2026-11-10 → 2026-11-30), of which **14** had commits; **665 commits** in 4 repositories.
+<!-- stats:end -->
+
+The design discussion that produced the decisions log
 came first. The work was done by the owner together with Claude Code (AI pair programming): every milestone went
 through a written design spec, an implementation plan with tests per task, review, emulator acceptance and the
 owner's phone test before it was merged and rolled out to the real network.

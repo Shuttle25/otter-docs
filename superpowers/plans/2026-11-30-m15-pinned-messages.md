@@ -564,4 +564,6 @@ done
 for r in otter-server otter-android docs; do git -C $r worktree remove ../$r-m15 && git -C $r branch -d m15-pins; done
 for r in otter-server otter-android docs; do git -C $r pull --ff-only; done
 (cd otter-desktop && nice -n 15 ./gradlew --max-workers=4 compileKotlin)   # the desktop engine still builds
+# refresh the code-size and development-time stats in OVERVIEW.md (owner 2026-11-30: after every merge)
+(cd docs && scripts/overview-stats.py && git add OVERVIEW.md && { git diff --cached --quiet || oc -m "OVERVIEW: stats after the M15 merge" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"; } && scripts/secrets-check.sh && git push)
 ```
