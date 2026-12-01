@@ -169,6 +169,10 @@ Blob bytes are large, so they replicate separately from `BLOB_META` (D45), over 
   after creation.
 * Install rule on `PREKEYS` (D52): per (user, device) a newer `installed_ms` replaces all prekeys of the device, an
   older one is ignored (record kept), an equal one merges as before.
+* Signed prekeys (server 0.14.0, D163): within one install the signed and Kyber prekeys come from the `PREKEYS`
+  record with the newest `created_ms` (tie: the larger record key), so a lagging peer replaying an older record
+  cannot bring back a rotated-out key; the older record still adds its one-time keys. A replicated record more than
+  24 h ahead of the node's clock is kept and adds its one-time keys, but never replaces the signed/Kyber prekeys.
 
 ### Backup handoff from `no_backups` nodes (M9.3, D113)
 
@@ -188,6 +192,21 @@ A node marked `no_backups` in the manifest never keeps backups at rest:
   out). Once **`min(2, nodes without no_backups)`** distinct peers said "held", the copy is deleted (a blob is
   tombstoned like a superseded backup; log line `backup handed off`). With no such node in the manifest nothing is
   deleted.
+* **Proof of storage (server 0.14.0, D167).** For a backup **blob**, "held" is not enough: the node sends each peer
+  that said "held"
+  ```
+  PeerProveQuery{req, record_key, nonce (32 random bytes)}   peer frame 18
+  PeerProve{req, digest | superseded_by}                     peer frame 19
+  ```
+  and counts it only if `digest == SHA-256(nonce ‖ peer node id (16 bytes) ‖ blob ciphertext)`, computed from its own
+  copy with the id the peer session authenticated (an answer relayed from another holder names that holder and never
+  matches), or if `superseded_by` is a `BACKUP_META` that verifies, by the author of the local backup naming the blob,
+  for another blob, with a higher version (or the same version and a later `created_ms`). The prover streams the
+  chunks into the hash, runs one proof at a time per session (a second gets an empty answer at once), and answers
+  empty when it does not hold every chunk, for a malformed query, or when it is `no_backups`. A wrong, empty or
+  missing (10 s) proof keeps the copy, logs `handoff: proof failed` and is retried in the next round with a new
+  nonce. `BACKUP_META` items keep the "held" rule. `status --line` shows `handoff=waiting:N` for blobs some peer said
+  it holds but did not prove; a 0.13 peer never proves, so nothing is deleted until the backup nodes run 0.14.0.
 
 ### Restore tunnel (M9.3, D114)
 
@@ -206,6 +225,11 @@ either:         PeerTunnelClose{stream, reason}
   the tunnel listener (its WSS has TLS); otherwise it closes the stream with a reason. The stream ends in an
   in-process TLS server with the node's WSS certificate and the normal client handler; the remote address is
   `tunnel:<relay node id>`, which the restore limits use as the source (D105).
+* `PeerTunnelOpen.source` (2, server 0.14.0, D166): the relay's `SourceOf` for the phone (IPv4 address or IPv6 /64;
+  empty for loopback). The target accepts only that exact canonical form and then uses
+  `tunnel:<relay node id>/<source>` as the source of every per-source limit (restore, per-IP requests, public
+  methods), each with `tunnel:<relay node id>` as an overall cap at 4× the per-source numbers. An empty or invalid
+  source falls back to `tunnel:<relay node id>`, also under the cap.
 * Limits: ≤ 16 streams per peer session, ≤ 4 per phone source and ≤ 32 per relay node, 2 min idle, 30 min life, 5 s
   for the target's TLS server to accept a new stream. An empty or oversize data frame, or one past the window, ends the
   stream; acks never raise the window above 32.
@@ -302,8 +326,10 @@ submit records dated more than 5 min ahead (M9.2), which would otherwise outrank
   invite chain of a new account, budgets) before being applied — a compromised peer cannot inject forgeries or
   members (M9.2: membership checks above), nor replay a member's record from another network that knows the same key
   once the cut-over manifest is out (only v1 records created before it remain replayable).
-* A hostile peer can answer `PeerHolds{held: true}` falsely; a `no_backups` node then deletes its copy too early. With
-  two confirmations needed (when two nodes without the flag exist) one lying peer is not enough (D113).
+* A hostile peer can answer `PeerHolds{held: true}` falsely; from server 0.14.0 a `no_backups` node deletes a backup
+  blob only after a proof of storage (D167), so a lie only delays the handoff. Left: a supersession proves a newer
+  meta exists, not that anyone holds its blob (as D50), and a proof shows the peer can obtain the bytes, not that it
+  stores them.
 * Budgets hold on the replicated path too (D107): a hostile peer relaying a member's flood or replaying old
   records cannot grow prekeys, push-token records or invites beyond them. Submit rates (`PREKEYS` 20/h,
   `PUSH_TOKEN` 30/h per author) and the 5-minute future limit apply to local submits only; a hostile node can

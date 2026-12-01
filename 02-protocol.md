@@ -55,7 +55,7 @@ message RecordBody {
 | Type | Author | Payload | Notes |
 |------|--------|---------|-------|
 | `DIRECTORY_ENTRY` | user | user_id, username, display_name, account_pub, identity_pub, identity_sig, version, can_invite (ignored since M9.2, D101), registered_ms, invite_record (10), invite_proof (11), listed (12, M9.5: «Показывать меня в каталоге сети», signed by the account, default off, D136) | Latest `version` wins; `registered_ms`, `invite_record` and `invite_proof` = first registration, copied into later versions (D40, D100); a new account is admitted only with a valid invite chain or as a founding member, and its username rank is fixed then (D103) |
-| `PREKEYS` | user | signed prekey, Kyber last-resort prekey, list of one-time EC + Kyber prekeys **each tagged with an owning node_id**, `installed_ms` (M6, D52; 0 before) | See §5. A newer `installed_ms` raises the device's install on the node like a newer `INSTALL`; 0.9.0+ phones decide "replaced" only from `INSTALL` (D89). ≤ 200 unconsumed one-time keys per (user, device, owner node); superseded records compacted (M9.2, D107) |
+| `PREKEYS` | user | signed prekey, Kyber last-resort prekey, list of one-time EC + Kyber prekeys **each tagged with an owning node_id**, `installed_ms` (M6, D52; 0 before) | See §5. A newer `installed_ms` raises the device's install on the node like a newer `INSTALL`; 0.9.0+ phones decide "replaced" only from `INSTALL` (D89). ≤ 200 unconsumed one-time keys per (user, device, owner node); superseded records compacted (M9.2, D107). The signed and Kyber prekeys come from the record with the newest `created_ms` (tie: larger record key); an older one only adds its one-time keys (server 0.14.0, D163) |
 | `INVITE` | user (or network) | invite_id = SHA-256(secret), expires, `redeem_pub` (M9.2, D100) | Lifetime `created_ms` → `expires_ms` ≤ 30 days; ≤ 50 unexpired per author, ranked by (created_ms, record key) (a local 51st → `QUOTA`); deleted 1 day after expiry (M9.2, D107) |
 | `INVITE_USED` | user (new) | invite_id, new user_id | |
 | `ENVELOPE` | user | see §3 | Encrypted message |
@@ -64,7 +64,7 @@ message RecordBody {
 | `PUSH_TOKEN` (type 8) | user | `PushToken{device_id (= 1), kind (FCM = 1), token (1–4096 bytes UTF-8), messages_off (4), withdrawn (5)}`. `messages_off`: notifications off on the phone, wake it for calls only. `withdrawn`: Google wake-ups off, `token` empty and `messages_off` false (server 0.9.0, D94) | Newest `created_ms` per (user, device) wins, ties by record key (M5, D60); only the newest record per author is kept, an older one is deleted on arrival (M9.2, D107). A withdrawn record erases the token but keeps the row (`created_ms`, `record_key`), so an older token record replicated later loses (D94). A 0.8.x node refuses withdrawn records as invalid |
 | `BLOB_META` | user | size, chunk_size (262144), chunk_sha256[] (one per chunk), readers[] (1–100 user ids, not the author); body `expires_ms` ≤ created + 31 d | The record key (author‖id) is the blob key (D44); chunks replicate separately |
 | `BLOB_FETCHED` | user (reader) | blob_key | After a verified download; all readers → the blob is deleted everywhere (D45) |
-| `BACKUP_META` (type 10) | user | `BackupMeta{version, salt (16 B), kdf_m_kib (19456–262144), kdf_t (1–10), kdf_p (1–4), auth_verifier (32 B) = SHA-256(auth_secret), blob_key (32 B, starts with the author id), size}` | Latest `version` wins (D50); accepted only when its blob is a persistent blob of the author already on the node; see [04](04-security.md). **`version 0` = decoy** (C20, D90): `size 0`, `blob_key = author ‖ 16 zero bytes`, no blob, profile-1 KDF numbers, random salt and verifier; loses to any real version and never replaces one; `backup.fetch` never opens it |
+| `BACKUP_META` (type 10) | user | `BackupMeta{version, salt (16 B), kdf_m_kib (19456–262144), kdf_t (1–10), kdf_p (1–4), auth_verifier (32 B) = SHA-256(auth_secret), blob_key (32 B, starts with the author id), size}` | Latest `version` wins (D50); accepted only when its blob is a persistent blob of the author already on the node; see [04](04-security.md). **`version 0` = decoy** (C20, D90): `size 0`, `blob_key = author ‖ 16 zero bytes`, no blob, the creating app's profile numbers (P1 before app 0.20.0, P2 from 0.20.0; nodes from 0.14.0 answer every decoy with P2, D168), random salt and verifier; loses to any real version and never replaces one; `backup.fetch` never opens it |
 | `INSTALL` (type 17) | user | `Install{registration_id (1–16380), installed_ms (0 … node time + 10 min)}`; no expiry | Newest (installed_ms, registration_id) per user wins, the loser is deleted; a newer one deletes the device's prekeys like a newer `PREKEYS` (D52). Returned in `LoginResponse.install`. The only thing a phone believes about "another phone replaced me" (M9.1, C14, D89) |
 | `ANNOUNCEMENT` (type 15) | news key (`ID16(news pub)`) | `Announcement{text_ru, text_en, update?: AppUpdate{version_name, version_code, sha256, size}}`; texts ≤ 4000 runes, one non-blank | Valid only while the key is in the current manifest's `news_keys`; kept forever; not E2E encrypted (M6.5, D64–D66) |
 | `ANNOUNCEMENT_DELETED` (type 16) | news key | `AnnouncementDeleted{target}` (record key of the announcement) | Kept forever; wins over an announcement that arrives later (D66) |
@@ -323,8 +323,13 @@ message Event    { string type = 1; bytes body = 2; } // server → client push 
 ### Authentication
 1. On connect node sends `Event{hello}`: node_id, nonce, manifest version.
 2. Client: `auth.login{user_id, device_id, ts, sig(account_key, "otter-auth|"+node_id+nonce+ts)}`.
+   `LoginRequest` also carries `app_version` (5, the app's versionCode) and `client` (6, `ClientKind`: `PHONE = 1`,
+   `DESKTOP = 2`) from app 0.20.0 (M17, D165). They are unsigned and information only: the node keeps the last pair
+   per account and reports only counts (`apps=` in `status --line`). An older app sends neither (version `?`,
+   client = phone); an older node ignores them.
 3. Unauthenticated methods allowed: `register`, `manifest.get`, `backup.auth`, `backup.fetch` (and the admin's
-   `manifest.publish`, `news.publish`, `network.publish`, `admin.users`, each checked by its own signature).
+   `manifest.publish`, `news.publish`, `network.publish`, `admin.users`, `admin.first_seen`, each checked by its own
+   signature).
    `auth.login` answers `LoginResponse{registration_id, installed_ms, install}` (M6, D52; an older node sends an empty
    body = zeros). `install` (field 3, server 0.9.0+) is the newest account-signed `INSTALL` record the node holds for the
    account. 0.9.0+ phones use only the signed `install` (checked with their own account key); the unsigned
@@ -336,7 +341,7 @@ message Event    { string type = 1; bytes body = 2; } // server → client push 
 
 | Method | Purpose |
 |--------|---------|
-| `register` | DIRECTORY_ENTRY (with `invite_record` + `invite_proof`, M9.2; `invite_secret`, field 1, stays empty: the secret never leaves the phone) + INVITE_USED + PREKEYS → creates account; broken chain → `INVALID`, invite already redeemed here or expired → `CONFLICT`, inviter not replicated here yet → `RETRY_LATER` (D100, D102) |
+| `register` | DIRECTORY_ENTRY (with `invite_record` + `invite_proof`, M9.2; `invite_secret`, field 1, stays empty: the secret never leaves the phone) + INVITE_USED + PREKEYS → creates account; broken chain → `INVALID`, invite already redeemed here or expired → `CONFLICT`, inviter not replicated here yet → `RETRY_LATER` (D100, D102); a `PREKEYS` dated more than 5 min ahead of the node → `INVALID` (server 0.14.0, D163) |
 | `auth.login` | see above |
 | `manifest.get` | latest signed manifest |
 | `directory.sync` | logged in. The caller's **visible set** (M9.5, D135; before 0.11.0 every entry): own entry, entries with signed `listed`, the direct inviter(s) and invitees (across re-keys), the invite ancestry, rival redemptions and older accounts of all of these; then every `REVOCATION` and `INVITE_RIGHTS` (M9.2, D99) and the winning `REKEY` of every replaced account (M9.3, D111), so phones verify them with the network key. Kept for apps up to 0.10.1 |
@@ -352,8 +357,8 @@ message Event    { string type = 1; bytes body = 2; } // server → client push 
 | `blob.put{blob_key, index, data}` | author only; each chunk verified against its hash (`INVALID` otherwise); re-put is OK |
 | `blob.get{blob_key, index}` → `BlobChunk{data}` | author or reader (`UNAUTHORIZED`); not yet replicated → `RETRY_LATER`; deleted → `NOT_FOUND`; a chunk missing here is fetched from a peer at once |
 | `blob.ack{record}` | reader's `BLOB_FETCHED` |
-| `backup.auth{username}` | **public.** On a node marked `no_backups` → `UNAVAILABLE` "restore through another node" (M9.3, D113). → `BackupAuthResponse{salt, kdf_m_kib, kdf_t, kdf_p}`. Members without a backup have a decoy `BACKUP_META` (C20, D90), answered like a backup. Unknown usernames get the node-local fake salt `HMAC-SHA256(SHA-256("otter/fake-salt/v1" ‖ node private key), username)[:16]` with 65536/3/1 (D51; differs per node: reveals only non-membership). The phone treats the KDF numbers as a profile ID only (D86) |
-| `backup.fetch{username, auth_secret}` | **public.** On a `no_backups` node → `UNAVAILABLE` before any attempt is counted (D113). → `BackupFetchResponse{backup_meta, blob_meta}` and a grant on this connection to `blob.get` that one blob (as its owner). Wrong secret, no backup or a decoy → `UNAUTHORIZED` (a decoy counts as a failure). Limits per node (M9.2, D105): 5 failures per (username, source) per hour; per username 10 and per source 30 failures per 24 h free, then a wait of 30 s doubling to 15 min after the last failure → `RETRY_LATER` "too many attempts, retry in Ns". A plain name shared after a clash → `CONFLICT` (use `name#tag`, D103) |
+| `backup.auth{username}` | **public.** On a node marked `no_backups` → `UNAVAILABLE` "restore through another node" (M9.3, D113). → `BackupAuthResponse{salt, kdf_m_kib, kdf_t, kdf_p}`. Members without a backup have a decoy `BACKUP_META` (C20, D90), answered like a backup. Unknown usernames get the node-local fake salt `HMAC-SHA256(SHA-256("otter/fake-salt/v1" ‖ node private key), username)[:16]` (D51; differs per node: reveals only non-membership) with the profile-2 numbers 131072/4/1 (server 0.14.0, D168; 65536/3/1 before); a decoy is answered with its stored salt and the same P2 numbers, whatever numbers it was published with. A real backup answers its own numbers. The phone treats the KDF numbers as a profile ID only (D86) |
+| `backup.fetch{username, auth_secret}` | **public.** On a `no_backups` node → `UNAVAILABLE` before any attempt is counted (D113). → `BackupFetchResponse{backup_meta, blob_meta}` and a grant on this connection to `blob.get` that one blob (as its owner). Wrong secret, no backup or a decoy → `UNAUTHORIZED` (a decoy counts as a failure). Limits per node (M9.2, D105): 5 failures per (username, source) per hour; per username 10 and per source 30 failures per 24 h free, then a wait of 30 s doubling to 15 min after the last failure → `RETRY_LATER` "too many attempts, retry in Ns". Through a restore tunnel the source is per phone, under a 4× cap per relay (server 0.14.0, D166; below). A plain name shared after a clash → `CONFLICT` (use `name#tag`, D103) |
 | `backup.publish{Record BACKUP_META}` | logged in; `INVALID` unless the blob is a persistent blob of the author already on this node (a decoy, `version 0`, has no blob, D90; a pre-0.9.0 node answers `INVALID` and the phone retries next session) |
 | `install.publish{Record INSTALL}` | logged in (server 0.9.0, D89): the caller's account-signed `INSTALL` → `Empty`; the session that publishes a newer install is that install (D56). A pre-0.9.0 node answers INVALID "unknown method"; the phone retries after the next login |
 | `push.register{Record PUSH_TOKEN}` | `RecordRequest` with the signed `PUSH_TOKEN` (M5, D60; ≤ 30 per author per hour → `QUOTA`, D107); the app sends it after login only when its push state changed (token, `messages_off`, `withdrawn`), and at once when a switch in «Уведомления» changes while online (D94). A pre-M5 node answers INVALID "unknown method" (harmless) |
@@ -377,6 +382,10 @@ Client receive limits (app 0.9.0, C17, D93): a frame ≤ 4 MiB; events received 
 `blob.get` data exactly `min(256 KiB, size − offset)`; `apk.get` data exactly `min(1 MiB, size − offset)`, the APK
 1 byte to 100 MiB as signed in `AppUpdate.size`. Over a maximum the phone drops the connection and tries another node.
 The phone never negotiates WebSocket compression (`permessage-deflate`); nodes never offer it.
+From app 0.20.0 (M17, D164) the frame limit is enforced **before** OkHttp reads a frame: a guard on every node
+connection's decrypted input reads each frame header as it arrives and fails the connection (`limit: frame`) as soon
+as a header, or a continuation of a fragmented message, goes over 4 MiB. After a final answer other than `101` it
+passes at most 64 KiB more (`limit: http`). Node clients never reuse a connection.
 
 ## 5. Prekeys across nodes
 
@@ -389,7 +398,17 @@ optional one-time EC prekey). One-time keys must not be handed out twice.
   and with the **last-resort Kyber key** (allowed by libsignal; slightly weaker forward
   secrecy for that first message only) and raises `prekeys_low` to the client.
 * Client keeps ~50 one-time keys per node; refills on `prekeys_low` or every login.
-* Signed prekey rotated every 7 days.
+* **Signed prekey rotation (app 0.20.0, server 0.14.0, D163).** Before 0.20.0 the phone had one signed EC prekey and
+  one Kyber last-resort prekey (id 1, made at registration or restore) and never rotated them. Now, at a sync more
+  than 7 days after the last rotation, the phone makes a new EC signed prekey and a new Kyber prekey under one new
+  id and publishes a `PREKEYS` record carrying only those two. It is written as done only after the node accepted
+  it; a failed upload sends the same keys again next sync. Ids wrap from 0xFFFFFF to 2 (id 1 is never reused).
+  Replaced keys stay on the phone 30 days, for messages already encrypted to them, then are deleted. Registration,
+  restore and «Этот телефон снова главный» start again at id 1 and count 7 days from then.
+* Node rule: the signed and Kyber prekeys of (user, device) come from the `PREKEYS` record with the newest
+  `created_ms` (tie: the larger record key), not from the record that arrived last; an older record (a lagging peer)
+  still adds its one-time keys. A replicated record dated more than 24 h ahead of the node's clock is kept and adds
+  its one-time keys but never replaces the signed/Kyber prekeys.
 
 ## 6. Flows
 
@@ -446,6 +465,10 @@ Inviter app                          Any node                     New user app
 * **`admin.users{AdminRequest}`** (→ `RecordBatch`, public): `AdminRequest{ts_ms, signature}`, Ed25519 by the network
   key over the admin auth message (node_id, hello nonce, ts_ms); answers the node's verified member list
   (`otter-admin user list`). It is not filtered by M9.5.
+* **`admin.first_seen{AdminRequest}`** (→ `FirstSeenList{entries: FirstSeen{user_id, first_seen_ms}}`, public,
+  server 0.14.0, D169): the same admin signature as `admin.users`; for every account, when this node first accepted
+  its directory entry (the node's own clock; none for accounts from before 0.14.0). `otter-admin user list` asks
+  every node and uses the earliest value for the backdated-invite flags.
 
 #### Member privacy and network code (M9.5, D135–D139; server and app 0.11.0)
 * **Who gets which entries:** `directory.sync` / `directory.list` return the caller's visible set, `directory.get`
@@ -466,7 +489,8 @@ Inviter app                          Any node                     New user app
    (aad = blob key), uploads it as a persistent blob (`blob.create` + `blob.put`), then publishes the signed
    `BACKUP_META` with `backup.publish`. Meta and blob replicate to every node; the previous version is deleted.
 2. Restore: link of the network (manifest only) → `backup.auth{username}` → salt and KDF numbers, which must equal a
-   client profile (16-byte salt, profile 1 = 65536 KiB / 3 / 1), else stop with «Копия повреждена» before the
+   client profile (16-byte salt; profile 1 = 65536 KiB / 3 / 1, profile 2 = 131072 KiB / 4 / 1 from app 0.20.0,
+   D168), else stop with «Копия повреждена» before the
    password is used (D86) → Argon2id → `backup.fetch{username, auth_secret}` → meta and blob meta → `blob.get` on the
    granted connection → decrypt → verify `BACKUP_META`/`BLOB_META` signatures, blob key, salt and profile against the
    decrypted seed's account key; any failure → «Копия повреждена», nothing written (D87). Later backups continue at
@@ -481,13 +505,20 @@ Inviter app                          Any node                     New user app
 * **`NodeInfo.no_backups`** (manifest field 7; `otter-admin node set-no-backups --label L [--off]`): the node keeps no
   backups at rest. It answers `backup.auth` / `backup.fetch` with `UNAVAILABLE`, receives no `BACKUP_META` or persistent
   `BLOB_META` from peers, and hands what phones upload to it to the other nodes (peer frames `PeerHoldsQuery` /
-  `PeerHolds`, [03](03-mesh-replication.md) "Backup handoff").
+  `PeerHolds`, [03](03-mesh-replication.md) "Backup handoff"). From server 0.14.0 (M17, D167) it deletes a backup
+  blob only after each required peer **proves** it can read it: peer frames 18/19
+  `PeerProveQuery{req, record_key, nonce (32 bytes)}` → `PeerProve{req, digest | superseded_by}`, where
+  `digest = SHA-256(nonce ‖ prover node id (16 bytes) ‖ blob ciphertext)` or `superseded_by` is the author's newer
+  signed `BACKUP_META`; both empty = not held.
 * **Restore tunnel**: a `no_backups` node serves `<wss path>/tunnel?to=<hex node id>` on its own WSS endpoint. The
   phone opens a WebSocket there (pinned to the relay as usual) and sends the bytes of a **second TLS connection to the
   target node** as binary messages (≤ 32 KiB each; the app sends 16 KiB); the target's TLS server terminates it with
   its normal WSS certificate, which the phone pins, and the usual client protocol runs inside. Answers: `404` unless
   the relay is `no_backups` and the target is another known manifest node without `no_backups`; `503` when the relay
-  has no live peer session with the target; `429` past 4 tunnels per source (IPv4 address, IPv6 /64) or 32 per node.
+  has no live peer session with the target; `429` past 4 tunnels per source (IPv4 address, IPv6 /64) or 32 per node. From server 0.14.0 (D166) the relay sends
+  the phone's source in `PeerTunnelOpen.source` (2), and the target applies its per-source limits to
+  `tunnel:<relay id>/<source>`, with `tunnel:<relay id>` as a 4× overall cap; without a valid source (older relay)
+  it uses `tunnel:<relay id>` alone, as before.
   The node-to-node half is in [03](03-mesh-replication.md) "Restore tunnel".
 * Candidates (`Endpoints.restoreCandidates`): the nodes without `no_backups` directly, then each of their pinned,
   non-CDN WSS endpoints through each `no_backups` node. A direct attempt that fails with a network error (e.g. a

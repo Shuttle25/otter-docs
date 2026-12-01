@@ -12,10 +12,10 @@ Minimum per node: 1 vCPU, 512 MB RAM, 10 GB disk (more for media), Linux amd64/a
 
 ## The admin CLI (`otter-admin`)
 
-Admin keys live on the admin's own machine. `network.key` is stored **encrypted with a
+Admin keys live on the admin's own machine. The network key is stored in `network.key.enc`, **encrypted with a
 passphrase** (Argon2id + XChaCha20-Poly1305); `otter-admin` asks for the passphrase when
 signing. There are two admins (owner + one trusted person): both hold a copy of the same
-encrypted `network.key` — copies are equivalent. Keep one extra offline backup (e.g. USB
+`network.key.enc` — copies are equivalent. Keep one extra offline backup (e.g. USB
 stick in a safe place). Losing every copy means a new network must be created; a leaked
 copy means rotating to a new network key (re-invite everyone), so guard it carefully.
 
@@ -25,7 +25,7 @@ otter-admin key import network.key.enc
 ```
 
 ```
-otter-admin network init                    # creates network.key (Ed25519), VLESS UUID
+otter-admin network init                    # creates network.key.enc (Ed25519, encrypted), VLESS UUID
 otter-admin node add --label fi-1 \
     --reality host=1.2.3.4,port=443,server-name=www.example.com \
     --wss host=chat.example.org,path=/k3J9...,cdn=true
@@ -44,6 +44,9 @@ otter-admin announce --list | --delete ID_PREFIX # news to every node (D66, D67)
 otter-admin manifest sign                   # bump version, write manifest.bin
 otter-admin manifest sign --sig-v1-until 2026-12-01T12:00:00Z
                                             # M9.3, once: the signature v2 cut-over (D110, see below)
+otter-admin manifest sign --min-app 24      # M17: phones below versionCode 24 show «Приложение устарело для
+                                            # этой сети» (banner only, app 0.20.0+); kept by later signs;
+                                            # --min-app 0 clears it; `manifest show` prints min_app_version (D165)
 otter-admin manifest publish --via <node>   # push new manifest into the mesh
 otter-admin invite bootstrap                # first user's invite (QR in terminal + link; the link carries
                                             # the signed INVITE, M9.2 — importing it on a node is optional)
@@ -145,7 +148,8 @@ member 14 days after step 1 like any revoked member.
 1. Every node on server 0.10.0 (`deploy/upgrade-all.sh 0.10.0`; mixed 0.9.x/0.10.0 nodes interoperate: all still sign v1).
 2. App 0.10.0 (13) released (`deploy/release-apk.sh 0.10.0 APK`, news `dist/news/0.10.0.md`).
 3. **Every phone** updated to 0.10.0 — check each one (Settings → О приложении). No admin command sets
-   `min_app_version` yet, so this is a manual check. Do not continue before.
+   `min_app_version` yet, so this is a manual check. Do not continue before. (From server 0.14.0 the `apps=` part of
+   each node's status line counts the versions phones log in with, D165; use it for later cut-overs.)
 4. Cut-over: `otter-admin manifest sign --sig-v1-until <now + 48 h, RFC 3339>`, then `otter-admin manifest publish`.
    The time is stored once in the admin dir (`sig_v1_until_ms`), must be in the future and can never be changed;
    every later `manifest sign` keeps it. From then on the admin, the nodes and the phones sign v2; v1 records created
@@ -177,7 +181,16 @@ upgrades, backups, health checks) and `otter-server/deploy/README.md` (one-scree
 
 * Protocol is versioned (`hello` carries protocol version; protobuf fields only added, never reused).
 * Roll nodes one at a time; mixed versions must interoperate for ≥1 minor version.
-* `min_app_version` in manifest forces app update only for breaking changes.
+* `min_app_version` in the manifest (`otter-admin manifest sign --min-app N`, M17, D165) never blocks a phone: app
+  0.20.0+ below N shows a banner «Приложение устарело для этой сети» with «Обновить» (when the news offers a newer
+  APK); older apps show nothing. Before raising it, read the `apps=` part of `deploy/status.sh` on every node.
+
+**Rollout of server 0.14.0 / app 0.20.0 (M17).** Upgrade **every** node promptly (`deploy/upgrade-all.sh 0.14.0`),
+the nodes that keep backups before the `no_backups` node: until the last node runs 0.14.0, older nodes still answer
+P1 decoys with P1 numbers (D168), and a `no_backups` node deletes no backup until its peers can prove storage — it
+shows `handoff=waiting:N` and logs `handoff: proof failed` meanwhile (D167). Then release the APK
+(`deploy/release-apk.sh 0.20.0 APK`, news). Restores of P2 backups need app 0.20.0. Later, at the owner's choice,
+`otter-admin manifest sign --min-app 24 && otter-admin manifest publish`.
 * App updates are distributed as APK. Since M6.5 the nodes serve it: `deploy/release-apk.sh VERSION APK` imports a
   release-signed APK into every node (since 0.8.3 streamed over ssh and imported as `otter`, never as root;
   all nodes must run 0.8.3+, D82) and offers an announcement with an «Обновить» button; phones download it over
@@ -262,7 +275,16 @@ Three ways to look at the same numbers (M9.4, D119; nodes 0.10.1+). The running 
   `peers` = replication sessions up / other nodes (a session counts whichever side dialed it); `lag` and `backlog` =
   age and count of our records the peers have not confirmed yet (only records a peer would accept, so a `no_backups`
   peer shows no false lag); `push` = sent/failed since the start; `turn` = live TURN allocations; `rejected` = requests
-  refused by a limit since the start. Nodes older than 0.10.1 get a note instead of a line.
+  refused by a limit since the start; `tiles` = map pieces served/from cache (0.13.0). From server 0.14.0 the line
+  can end with:
+  * ` handoff=waiting:N` (only when N > 0, D167): a `no_backups` node keeps N backup blobs because a peer said it holds
+    them but did not prove it. Normal for a while after an upgrade when the backup nodes still run 0.13; if it
+    stays, look for `handoff: proof failed` in that node's journal.
+  * ` apps=phone:24×3,23×1,?×1;desktop:2×1` (D165): accounts per client kind and the last app versionCode they
+    logged in with on this node in the last 30 days (`?` = an app before 0.20.0, which sends no version). Counts only.
+    Use it to see when every phone runs a version before a cut-over or `manifest sign --min-app`.
+
+  Nodes older than 0.10.1 get a note instead of a line.
 * **`otter-node status --config /etc/otter/node.toml [--line|--json]`** on a server (root or `otter`; reads only
   `status.json`): exit 0 healthy, 2 problems, 1 no status. Without a flag it prints the version and uptime, one line per
   peer (`up`/`down`, backlog, lag, ping failures), disk, push and TURN.
@@ -279,7 +301,8 @@ Three ways to look at the same numbers (M9.4, D119; nodes 0.10.1+). The running 
   `otter_disk_free_bytes`, `otter_disk_total_bytes`, `otter_disk_floor_bytes`, `otter_disk_low`;
   `otter_push_sent_total`, `otter_push_failed_total`, `otter_push_unregistered_total`; `otter_turn_enabled`,
   `otter_turn_allocations`, `otter_turn_relayed_bytes_total`; `otter_rejected_total{kind}` with kind `conn_ip`,
-  `conn_rate`, `req_rate`, `public_rate`, `user_rate`, `pending`, `disk` (D116–D118).
+  `conn_rate`, `req_rate`, `public_rate`, `user_rate`, `pending`, `disk` (D116–D118); from 0.14.0
+  `otter_handoff_waiting` (D167) and `otter_app_versions{client,version}` (`version="unknown"` = `?`, D165).
 
 **Problems** (the `! ` lines, D119): status older than 60 s (node not running); a peer with no session in either
 direction for more than 10 minutes (or never, 10 minutes after the start); a peer lag over 10 minutes; disk level not

@@ -21,7 +21,8 @@ below), and membership is decided by signed records that every node and every ph
 
 1. **E2E (content)** — libsignal: PQXDH session setup, Double Ratchet for 1:1, Sender Keys
    for groups. Forward secrecy and post-compromise security for 1:1; forward secrecy for groups
-   with key rotation on membership change.
+   with key rotation on membership change. The signed EC prekey and the Kyber last-resort prekey rotate every 7 days
+   (app 0.20.0, D163; before, one pair from sign-up was used forever); replaced ones are kept 30 days.
 2. **Record authenticity** — every record Ed25519-signed by its author (account, node, network key); since the M9.3
    cut-over the signature also covers the network id (signature v2, D109).
 3. **Link** — client↔node and node↔node: TLS 1.3 (WSS) or VLESS+REALITY (X25519 auth), with
@@ -80,7 +81,9 @@ is gone and one hosting died.
 ### Key derivation
 ```
 salt        = random 16 bytes (stored in BACKUP_META, public)
-master      = Argon2id(password, salt, profile 1: m=64 MiB, t=3, p=1) → 64 bytes   (BouncyCastle, pure Java)
+master      = Argon2id(password, salt, profile) → 64 bytes   (BouncyCastle, pure Java)
+              profile 1: m=64 MiB, t=3, p=1 (backups before app 0.20.0)
+              profile 2: m=128 MiB, t=4, p=1 (new and changed passwords from app 0.20.0, D168)
 backup_key  = HKDF(master, "otter/backup/enc/v1")    32 bytes
 auth_secret = HKDF(master, "otter/backup/auth/v1")   32 bytes
 auth_verifier = SHA-256(auth_secret)   (stored on nodes in BACKUP_META)
@@ -118,7 +121,7 @@ app: decrypt with backup_key → seed, data → verify metas against the seed's 
 app: login → INSTALL, new prekeys (installed_ms), SessionReset to every contact
 ```
 * **KDF profiles (C1, D86)**: the phone knows a fixed table of Argon2id profiles; **profile 1 = m 65536 KiB, t 3,
-  p 1, salt exactly 16 bytes**. The numbers a node returns in `backup.auth` are **only an ID**: they must equal a known
+  p 1** and, from app 0.20.0, **profile 2 = m 131072 KiB, t 4, p 1** (D168), salt exactly 16 bytes. The numbers a node returns in `backup.auth` are **only an ID**: they must equal a known
   profile exactly, otherwise the restore ends with «Копия повреждена» **before the password is used** (no Argon2 run,
   no `auth_secret` sent). The profile used for a backup is stored on the phone (`backup_profile`); a stronger profile
   is added to the table and chosen by the phone when a password is set, never by a node. A node can at most make a
@@ -141,19 +144,34 @@ app: login → INSTALL, new prekeys (installed_ms), SessionReset to every contac
   listener (IPv4 address, IPv6 /64; loopback = `local`); no forwarding header is trusted. Result: a stranger can slow
   one name down to one attempt per 15 min on one node, never lock it (the old node-wide 20/day lock is gone), and
   each node counts separately; an online guesser gets at most about 110 attempts per name per node per day — negligible against
-  a zxcvbn ≥ 3 password. Restores relayed through a restore tunnel (D114) arrive as `tunnel:<relay node id>` and
-  all share that one source (accepted until a PROXY-header follow-up).
+  a zxcvbn ≥ 3 password. Restores relayed through a restore tunnel (D114) arrive as `tunnel:<relay node id>`; from
+  server 0.14.0 (D166) the relay names the phone's source and the target counts `tunnel:<relay>/<phone source>` per
+  phone, with `tunnel:<relay>` as an overall cap at 4× (120 free failures per 24 h, 20 per name per hour), so one
+  guesser no longer slows every restore through the relay, and a hostile relay inventing sources gets at most about
+  4 sources' worth. **Privacy (D166):** the target node now learns a tunnelled phone's IPv4 address or IPv6 /64
+  (before: only the relay's id). It keeps it 24 h in `auth_failures` and 10 min in its in-memory rate buckets, like a
+  direct phone's address, and never logs it.
 * **Clashed names (C12, D103)**: for a name that ever clashed, `backup.auth` returns the `name#<8 hex>` candidates and
   no salt, and `backup.fetch` with the plain name is `CONFLICT`; the phone tries at most 4 candidates, only of the form
   `<typed name>#<8 hex>`, with the typed password.
 * **Known limitation**: whoever holds a node's disk can attempt **offline** guessing against
-  the stored ciphertext/verifier. Mitigations: Argon2id with 64 MiB memory, enforced password
+  the stored ciphertext/verifier. Mitigations: Argon2id with 128 MiB memory and t 4 (profile 2; 64 MiB / t 3 for
+  backups not yet re-protected), enforced password
   strength (zxcvbn score ≥ 3, min 10 chars), user advised to use a passphrase.
 * Changing password ⇒ new salt, new keys, new backup version (old one superseded and deleted).
+* **Profile 2 and uniform answers (D168; server 0.14.0, app 0.20.0)**: P2 needs about 135 MiB of Java heap, so the
+  app requests a large heap (`android:largeHeap`); out of memory during a derivation changes nothing and says so.
+  Nodes answer unknown names with P2 numbers and every decoy with its salt and P2 numbers; a decoy-only phone
+  republishes its decoy once with P2. A phone with a real P1 backup asks once per install «Обновите защиту копии»
+  (then a dot on «Резервная копия»): the password is checked against the existing backup first (nothing is sent
+  before), then a new P2 backup with a new salt replaces it. **Accepted window:** a 0.13 node still answers P1 decoys
+  with P1 (a hint that the name is a member without a backup) until every node runs 0.14.0, and a real P1 backup
+  answers P1 until its owner re-protects it. The desktop has no re-protect prompt, so its P1 backup stays P1.
 * **Decoys (C20, D90; replaces the fake-salt limit of D51)**: an account without a backup publishes once a decoy
-  `BACKUP_META` (`version 0`, random 16-byte salt, profile-1 numbers, random verifier, `size 0`, `blob_key = author ‖
+  `BACKUP_META` (`version 0`, random 16-byte salt, the app's current profile numbers, random verifier, `size 0`, `blob_key = author ‖
   16 zero bytes`, no blob). It replicates like any backup, so every node answers `backup.auth` for that member with the
-  same salt and numbers as for a member with a real backup; `backup.fetch` against a decoy always fails like a wrong
+  same salt and numbers as for a member with a real backup (from 0.14.0 a node answers a decoy with P2 numbers
+  whatever it was published with, D168); `backup.fetch` against a decoy always fails like a wrong
   password (and counts). A real backup replaces the decoy; a decoy never replaces a real backup. Decoys are signed, so a
   node cannot fake or remove one without it showing. Unknown usernames keep the node-local fake salt (D51): it differs
   between nodes, which tells someone with two nodes' addresses only that a name is **not a member**. Leaks that remain:
@@ -183,8 +201,12 @@ Threat model: any one node may be hostile. Besides restore (above) and install (
   sender's directory key; a forged copy is ignored (not acked: an ACK would delete the real envelope on every node).
 * **Sizes (C17, D93)**: frame ≤ 4 MiB, unhandled events ≤ 16 MiB, blob and APK chunks exactly the expected size,
   APK ≤ 100 MiB; over a limit the connection is dropped and other nodes are tried; WebSocket compression is never
-  negotiated. **Accepted residual:** OkHttp buffers one whole WebSocket message before the app can check it, so a
-  hostile node can still make the phone hold one huge uncompressed frame, but only by really sending those bytes.
+  negotiated. ~~Accepted residual: OkHttp buffers one whole WebSocket message before the app can check it.~~
+  **Closed in app 0.20.0 (D164):** a frame guard on the decrypted input of every node connection (pinned and
+  unpinned WSS, plain `ws://`, both layers of the restore tunnel) reads each frame header as it arrives and fails
+  the connection before the payload when a frame or a fragmented message announces more than 4 MiB. It never
+  buffers and never parses HTTP bodies: after a final non-101 answer it lets at most 64 KiB through, then fails
+  closed; node clients never reuse a connection, so a failed upgrade cannot leave an unguarded one behind.
 * **Manifest fallback (C16, D92)**: a previous manifest's endpoint is used only for a node, and with pins, that the
   newest manifest still authorizes.
 * **Pictures (C21, D98)**: photo and thumbnail headers are checked before decoding (≤ 100 megapixels, ≤ 4096 px
@@ -214,7 +236,10 @@ Threat model: any one node may be hostile, so no node's word decides who is a me
   revocations and rights are checked with the network key. A node can hide entries; it cannot invent members.
 * **Accepted limit (owner, 2026-11-15)**: rights and revocation are judged at the invite's `created_ms`, which the
   inviter signs; an inviter can backdate an invite by up to its 30-day lifetime (e.g. to just before a revocation or a
-  withdrawn right). The admin revokes such accounts by hand (`otter-admin user list` shows them).
+  withdrawn right). The admin revokes such accounts by hand. From server 0.14.0 `otter-admin user list` flags them
+  (D169): `⚠ invite predates inviter's revocation` and `⚠ invite used late`, judged against the earliest time any
+  node first saw the account (the nodes' own clocks, which colluding members cannot backdate). Accounts from before
+  0.14.0 are never flagged.
 
 ## Bound to the network, lost phones, backups (M9.3, D109–D114, D134; server 0.10.0, app 0.10.0)
 
@@ -236,7 +261,9 @@ Threat model: any one node may be hostile, so no node's word decides who is a me
   revocation, and a state accepted from it earlier no longer outranks the honest members' next state.
 * **No backups at rest on exposed nodes (limit 1, D113)**: a node marked `no_backups` (the node in Russia) answers no
   restore, receives no backups from peers, and deletes what phones upload to it once `min(2, other nodes)` other nodes
-  confirm they hold it. Seizing it gives no backups to guess offline.
+  confirm they hold it. Seizing it gives no backups to guess offline. From server 0.14.0 each confirmation of a
+  backup blob is a **proof of storage** (D167): SHA-256 of a fresh nonce, the prover's node id and the blob, or the
+  author's newer signed backup meta.
 * **Restore tunnel (limit 1, D114)**: phones restore through the `no_backups` node to a node that keeps backups; the
   phone's TLS runs end to end to that node and pins its certificate, so the relay sees only TLS record sizes and timing,
   never the salt, the password check or the backup.
@@ -249,12 +276,15 @@ Threat model: any one node may be hostile, so no node's word decides who is a me
   * The admin must recognise the person who reads the account code; anyone who can talk the admin into a wrong code
     takes over the name.
   * Until the revocation reaches a node or phone, the lost phone's key still works there (as for any revocation).
-  * With only one node without `no_backups` the handoff needs one confirmation: if that node lies (`held` without
-    holding), the `no_backups` node deletes its copy early and the backup depends on that node alone (owner, Q3).
+  * ~~With only one node without `no_backups` the handoff needs one confirmation: if that node lies, the copy is
+    deleted early (owner, Q3).~~ **Closed in server 0.14.0 (D167):** a lying or relaying peer cannot prove, so the
+    copy is kept (`handoff=waiting:N` in `status`). Accepted residuals: (a) a supersession proves the newer meta
+    exists, not that anyone holds its blob (as D50); (b) a proof shows the peer can obtain the bytes, not that it
+    stores them.
   * A backup uploaded to a `no_backups` node rests there until it is handed off (≥ the time to the `BACKUP_META`, or
-    1 h, plus the confirmations); a 0.9.x peer never confirms.
-  * Every restore through one tunnel shares the relay's restore-limit source, so a stranger guessing through the same
-    relay slows the others down there (D105).
+    1 h, plus the confirmations); a 0.9.x peer never confirms, and a peer before 0.14.0 never proves.
+  * ~~Every restore through one tunnel shares the relay's restore-limit source (D105).~~ **Closed in server 0.14.0
+    (D166):** per-phone sources under a 4× relay cap; an older relay still shares one source.
 
 ## Revocation (C2, D99)
 

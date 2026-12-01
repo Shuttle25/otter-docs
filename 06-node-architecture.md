@@ -97,6 +97,9 @@ CREATE TABLE push_tokens(user_id BLOB, device_id INTEGER, kind INTEGER, token TE
 -- M5 (migration 0006, D60): push_tokens.created_ms, record_key — the newest PUSH_TOKEN per (user, device) wins
 CREATE TABLE peers(node_id BLOB PRIMARY KEY, cursor INTEGER DEFAULT 0, last_seen_ms INTEGER);
 CREATE TABLE manifest(version INTEGER PRIMARY KEY, raw BLOB);
+-- M17 (migration 0016, D163/D165/D169): prekeys.created_ms + record_key (newest PREKEYS keeps the signed/Kyber rows);
+-- first_seen(user_id, first_seen_ms): node clock at the first accepted directory entry (no backfill);
+-- app_versions(user_id, client, version, seen_ms): last login version per account, pruned after 30 days
 ```
 
 Blob chunks are files: `<data_dir>/blobs/<hex(blob_key)[0:2]>/<hex(blob_key)>/<chunk_idx>` (written atomically: temp file,
@@ -209,6 +212,8 @@ cache_mb = 2048
 | Max blob (`[limits] max_blob`) | 100 MiB (protocol maximum) |
 | Per-author live blobs (`[limits] user_quota`) | 2 GiB (persistent backup blobs count; at most 3 live per user, D50) |
 | Backup guesses (`backup.fetch`) | 5 failures per (username, source) per hour; per username 10, per source 30 failures per 24 h free, then 30 s doubling to 15 min after the last failure (D105, M9.2) |
+| Restore tunnel sources (server 0.14.0, D166) | per phone `tunnel:<relay>/<source>` for the restore, per-IP request and public-method limits; overall `tunnel:<relay>` at 4× (`TunnelCap`): 120 free restore failures per 24 h, 20 per (username, relay) per hour, public methods 80/min, requests 4× `requests_per_ip` |
+| Proof of storage (server 0.14.0, D167) | one proof at a time per peer session; 10 s per proof; retried every handoff round (1 min) |
 | Record budgets (M9.2, D107; also on replicated records) | one-time prekeys ≤ 200 unconsumed per (user, device, owner node); newest `PUSH_TOKEN` record only; `INVITE` lifetime ≤ 30 days, ≤ 50 unexpired per author |
 | Submit rates (local only, M9.2) | `PREKEYS` 20, `PUSH_TOKEN` 30 per author per hour; `created_ms` ≤ 5 min ahead |
 | Call pushes (M9.2, D108) | 8 per (sender, recipient device) per minute, then ordinary wake-ups |
@@ -261,7 +266,12 @@ relay_ip = "203.0.113.10"    # the node's public IPv4
 * `slog` JSON logs (no message content exists to log; user ids hashed in logs by default).
 * `/metrics` on `127.0.0.1:9100`: sessions, mailbox depth, replication lag per peer, blob
   bytes, push sent/failed, auth failures.
-* `otter-node status`: prints peers, lag, manifest version, storage usage.
+* `otter-node status`: prints peers, lag, manifest version, storage usage. `status --line` (one line per node in
+  `deploy/status.sh`) ends, from server 0.14.0, with ` handoff=waiting:N` when a `no_backups` node keeps N backup
+  blobs that a peer said it holds but did not prove (D167; only when N > 0) and ` apps=phone:24×3,23×1,?×1;desktop:2×1`
+  (accounts per client and last reported app version, `?` = an app before 0.20.0; only when there are any; D165).
+  `status.json` has `handoff_waiting` and `apps` ([{client, version, count}]); Prometheus `otter_handoff_waiting` and
+  `otter_app_versions{client,version}` (`version="unknown"` for `?`). Counts only, never user ids.
 
 ## Testing
 
