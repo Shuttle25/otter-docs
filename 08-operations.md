@@ -64,6 +64,12 @@ otter-admin user list [--via LABEL] [--allow-plain]
     # name#tag, user id, invite rights (and their version), founding, active/revoked; an account without a
     # verifiable invite chain is marked "not admitted". Compare the list from two nodes (--via A, then --via B):
     # a node that hides someone shows a shorter list.
+    # Flags (D169), from the time a node first saw the account (admin.first_seen; with several nodes the earliest):
+    #   ⚠ invite predates inviter's revocation  - the invite was made before the inviter was revoked or lost the
+    #                                             right to invite, but the account first appeared after that
+    #   ⚠ invite used late                      - the account first appeared more than 7 days after the invite
+    # Accounts older than 0.14.0 and nodes without admin.first_seen are never flagged. A flag is only a hint:
+    # the owner looks and decides, then uses `user revoke`.
 otter-admin user revoke NAME|NAME#TAG|USER_ID [--reason TEXT] [--yes] [--via LABEL]...
     # permanent: the account is closed on every node, its mailbox, prekeys and push tokens are deleted.
     # An ambiguous name is refused (use name#tag or the user id). Asks "[y/N]" unless --yes.
@@ -79,7 +85,34 @@ otter-admin user found USER_ID...
 Upgrading an existing network to 0.9.3: run `user list` (the current accounts show "not admitted"), `user found`
 with their user ids, `manifest sign`, `manifest publish`, then `user list` again — all show `founding=true`.
 Rights and revocation are judged at the invite's signed `created_ms`; an inviter can backdate an invite by up to
-its 30-day lifetime, so an account invited that way after a revocation must be revoked by hand.
+its 30-day lifetime, so an account invited that way after a revocation must be revoked by hand. `user list` now
+marks such accounts (D169, see above).
+
+## Network key leaked or lost
+
+The network key signs the manifest (which nodes exist), the network's own records (invites from the network, invite
+rights, re-keys) and revocations. Phones trust nothing else as the root.
+
+Someone who holds the key can do a lot. They can sign a manifest with their own node, add members, and revoke
+members. Phones that take the new manifest would then talk to the attacker's node.
+
+Two things limit this. Phones pin the network key, so a different key is never accepted. But there is no rotation
+path either: the key cannot be replaced on a running network. A leaked key stays valid for as long as the network
+lives. A lost key (every copy, see above) means nobody can sign anything new.
+
+What to do:
+
+1. Stop signing. Do not publish a manifest, revocation or invite with the old key from now on, and take the
+   encrypted `network.key` copies off every machine you do not trust.
+2. Make a new network: `otter-admin network init` (new key), sign a new manifest, deploy the nodes under it.
+   Then invite everyone again. Accounts and Signal sessions cannot be carried over: each person registers anew and
+   chats start from scratch.
+3. Tell people through news, while the old key is still trusted. Phones check the announcement against the old key,
+   so send it first, with the link to the new network. If the key is lost and not leaked, there is no way to send
+   news: tell people in person.
+
+Future design item: network key rotation (a signed hand-over from the old key to a new one, so phones can follow
+without re-inviting). It does not exist yet.
 
 ## Lost phone: re-key (M9.3, D111)
 
