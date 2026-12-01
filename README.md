@@ -32,6 +32,7 @@ Code: [otter-server](https://github.com/Shuttle25/otter-server) (Go node + admin
 | 09 | [Roadmap](09-roadmap.md) | V1 milestones (audio calls M8, video calls M10, location M11), V2 (group calls, multi-device), open questions |
 | 10 | [Design guidelines](10-otter-design-guidelines.md) | Android UI: tokens, typography, screens, states, copy (RU) — normative for UI |
 | 11 | [Server deployment](11-deployment.md) | Build, bundle, install, TLS, systemd, upgrades, backups, scripts, security checklist (§8), three nodes from scratch (§14) |
+| 12 | [Improvement plan](12-improvement-plan.md) | 2026-12-01 review: documentation fixes and the product backlog in suggested order |
 
 ## One-paragraph summary
 
