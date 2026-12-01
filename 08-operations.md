@@ -103,7 +103,7 @@ lives. A lost key (every copy, see above) means nobody can sign anything new.
 What to do:
 
 1. Stop signing. Do not publish a manifest, revocation or invite with the old key from now on, and take the
-   encrypted `network.key` copies off every machine you do not trust.
+   `network.key.enc` copies off every machine you do not trust.
 2. Make a new network: `otter-admin network init` (new key), sign a new manifest, deploy the nodes under it.
    Then invite everyone again. Accounts and Signal sessions cannot be carried over: each person registers anew and
    chats start from scratch.
