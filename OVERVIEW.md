@@ -1,6 +1,6 @@
 # OtterMSG — project overview
 
-*State as of 2026-11-30.* A one-page description of the messenger: what it is, how it protects messages, what already
+*State as of 2026-12-03.* A one-page description of the messenger: what it is, how it protects messages, what already
 works, which platforms it runs on, how big the code is and how long it took. The design documents
 ([00](00-decisions.md)–[11](11-deployment.md)) hold the details; this page only summarises them.
 
@@ -47,17 +47,17 @@ ciphertext, and the phone checks everything it receives from them.
 
 | Layer | What protects it |
 |---|---|
-| Message content (E2E) | **libsignal**: PQXDH session setup, Double Ratchet for 1:1 chats (forward secrecy and post-compromise security), Sender Keys for groups (forward secrecy, keys rotated when members change). Group state is signed by the admins (Ed25519) and travels only inside encrypted messages. |
+| Message content (E2E) | **libsignal**: PQXDH session setup, Double Ratchet for 1:1 chats (forward secrecy and post-compromise security), Sender Keys for groups (forward secrecy, keys rotated when members change). Signed and Kyber prekeys rotate every 7 days (old ones kept 30 days); a node always serves the newest signed set. Group state is signed by the admins (Ed25519) and travels only inside encrypted messages. |
 | Photos and files | Each blob is encrypted on the phone with its own random key using **Tink streaming AEAD** (AES-GCM-HKDF, 1 MiB segments); the key and SHA-256 digest travel inside the Signal message. Opening a 1 GiB file decrypts only the bytes being read — no plaintext copy is written to disk. |
 | Record authenticity | Every record (envelope, directory entry, prekeys, group update, revocation, news…) is **Ed25519-signed** by its author; since signature v2 the signature also binds the network id, so records can't be replayed into another network. |
 | Membership | Invite chains, revocations and network membership are signed state checked by every node and every phone; a removed member's envelopes are dropped everywhere. A lost phone is handled by an admin re-key that revokes the old account key. |
 | Network description | A **signed network manifest** (owner's network key) lists nodes, endpoints and their pinned keys; phones and nodes trust nothing that isn't in it. |
-| Transport | Phones ↔ nodes: TLS 1.3 WebSocket with **pinned certificates** (from the manifest). Nodes ↔ nodes: pinned WSS or **VLESS + REALITY** (X25519, embedded Xray-core) on port 443, plus a signed challenge with node keys inside the link. |
+| Transport | Phones ↔ nodes: TLS 1.3 WebSocket with **pinned certificates** (from the manifest); a frame guard drops any message over 4 MiB before it is buffered, and connections are never reused after a refused upgrade. Nodes ↔ nodes: pinned WSS or **VLESS + REALITY** (X25519, embedded Xray-core) on port 443, plus a signed challenge with node keys inside the link. |
 | Calls | WebRTC with DTLS-SRTP; the DTLS fingerprints travel only inside Signal messages, so neither nodes nor the TURN relay can intercept media. Media flows through a TURN relay embedded in each user's own node (short-lived HMAC credentials, members only), so by default neither side learns the other's IP. |
 | Push | Firebase payload is constant and content-free (a wake-up only); the phone then fetches encrypted envelopes itself. Push can be switched off per phone. |
 | Phone at rest | Room database encrypted with **SQLCipher**, its key wrapped by the **Android Keystore** (hardware-backed where available); attachments stored encrypted; optional app lock (PIN/biometrics). |
-| Backups | Password → **Argon2id** (64 MiB, t = 3) → HKDF → separate encryption and authentication keys; the snapshot is gzip + Tink streaming AEAD. Nodes store only ciphertext; nodes in exposed locations can be marked to keep no backups at rest. |
-| Privacy of the phone | The phone takes nothing on trust from a node: it verifies signatures, sizes and membership itself, uploads decoy backup metadata, and never tells a node which chats are muted. Map tiles are fetched through the user's own nodes, not directly from map providers. |
+| Backups | Password → **Argon2id** (128 MiB, t = 4; older 64 MiB backups are re-protected once) → HKDF → separate encryption and authentication keys; the snapshot is gzip + Tink streaming AEAD. Nodes store only ciphertext; nodes in exposed locations can be marked to keep no backups at rest and delete a handed-off copy only after a peer proves it holds the bytes. Password guessing is rate-limited per phone, also through the restore tunnel. |
+| Privacy of the phone | The phone takes nothing on trust from a node: it verifies signatures, sizes and membership itself, uploads decoy backup metadata that nodes answer exactly like unknown names, and never tells a node which chats are muted. Map tiles are fetched through the user's own nodes, not directly from map providers. |
 
 Libraries: libsignal (AGPL-3.0), Google Tink, BouncyCastle, Argon2kt, SQLCipher on the phone; Go standard
 `crypto/*`, Xray-core, Pion TURN/DTLS and a pure-Go SQLite on the node.
@@ -82,6 +82,7 @@ Milestones are listed in the [roadmap](09-roadmap.md); everything below is built
 - Contact profile and per-chat «Вложения»: photos, files, links and places.
 - Photo editor before sending: crop (free, original, 1:1, 4:3, 3:4, 16:9), rotate and mirror; the edit is applied once
   to the full-size photo and the result carries no metadata.
+- Pinned messages (for both or only for me) with a strip and a list; end-to-end encrypted profile photos.
 - «Новости Выдры»: signed announcements from the network owner and in-app APK updates served by the nodes.
 
 **Calls**
@@ -97,10 +98,10 @@ Milestones are listed in the [roadmap](09-roadmap.md); everything below is built
 - Firebase wake-ups with a battery-saver fallback; per-chat mute (including the news chat).
 - Encrypted password backup and full restore of history on a new phone.
 - Node admin tooling: one-command deploy, add-node, upgrade-all, status, hardening check, disk-floor protection,
-  per-user quotas and per-IP limits, release pipeline for the APK and news.
+  per-user quotas and per-IP limits, release pipeline for the APK and news; per-version app counts in node status, a
+  soft minimum-app-version banner, and flags for backdated invites.
 
-**In progress / planned next:** pinned messages (M15), end-to-end encrypted profile photos (M16), desktop installers
-and updates (DSK3). Group calls and
+**In progress / planned next:** design polish across all screens (M18), desktop installers and updates (DSK3). Group calls and
 multi-device accounts are V2 ideas.
 
 ## Supported platforms
@@ -123,82 +124,71 @@ Room schema JSON) is shown but not counted. This section and «Development time�
 
 | Language | Code | Tests | Total |
 |---|---:|---:|---:|
-| Go | 15 336 | 19 281 | 34 617 |
-| Shell | 1 549 | 1 247 | 2 796 |
-| Markdown | 823 | — | 823 |
-| Protobuf | 787 | — | 787 |
-| SQL | 114 | — | 114 |
+| Go | 16 090 | 21 063 | 37 153 |
+| Shell | 1 552 | 1 247 | 2 799 |
+| Markdown | 853 | — | 853 |
+| Protobuf | 822 | — | 822 |
+| SQL | 121 | — | 121 |
 | TOML | 38 | — | 38 |
 | YAML | 11 | — | 11 |
 | HTML | 5 | — | 5 |
-| **Total** | **18 663** | **20 528** | **39 191** |
-| *Generated Go (not counted)* | *8 663* | | |
+| **Total** | **19 492** | **22 310** | **41 802** |
+| *Generated Go (not counted)* | *8 980* | | |
 
 ### otter-android — Android app and shared engine
 
 | Language | Code | Tests | Total |
 |---|---:|---:|---:|
-| Kotlin | 26 875 | 26 145 | 53 020 |
-| XML (resources) | 1 599 | 5 | 1 604 |
-| Markdown | 1 227 | — | 1 227 |
-| Protobuf | 787 | — | 787 |
-| Kotlin (Gradle scripts) | 596 | — | 596 |
+| Kotlin | 27 871 | 27 641 | 55 512 |
+| XML (resources) | 1 625 | 5 | 1 630 |
+| Markdown | 1 270 | — | 1 270 |
+| Protobuf | 822 | — | 822 |
+| Kotlin (Gradle scripts) | 607 | — | 607 |
 | Python | 196 | — | 196 |
 | Shell | 129 | — | 129 |
-| TOML | 126 | — | 126 |
-| **Total** | **31 535** | **26 150** | **57 685** |
+| TOML | 128 | — | 128 |
+| **Total** | **32 648** | **27 646** | **60 294** |
 | *Generated JSON (not counted)* | *15 440* | | |
 
 ### otter-desktop — desktop client
 
 | Language | Code | Tests | Total |
 |---|---:|---:|---:|
-| Kotlin | 10 994 | 5 693 | 16 687 |
-| Markdown | 1 589 | — | 1 589 |
-| XML (resources) | 950 | — | 950 |
+| Kotlin | 12 514 | 7 163 | 19 677 |
+| Markdown | 1 935 | — | 1 935 |
+| XML (resources) | 1 040 | — | 1 040 |
 | Kotlin (Gradle scripts) | 100 | — | 100 |
 | TOML | 41 | — | 41 |
-| **Total** | **13 674** | **5 693** | **19 367** |
-
-### otter-docs — design documents, specs and plans
-
-| Language | Code | Tests | Total |
-|---|---:|---:|---:|
-| Markdown | 57 391 | — | 57 391 |
-| Python | 122 | — | 122 |
-| Shell | 118 | — | 118 |
-| TOML | 3 | — | 3 |
-| **Total** | **57 634** | **0** | **57 634** |
+| **Total** | **15 630** | **7 163** | **22 793** |
 
 ### All repositories
 
 | Language | Code | Tests |
 |---|---:|---:|
-| Kotlin | 37 869 | 31 838 |
-| Markdown | 61 030 | — |
-| Go | 15 336 | 19 281 |
-| Shell | 1 796 | 1 247 |
-| XML (resources) | 2 549 | 5 |
-| Protobuf | 1 574 | — |
-| Kotlin (Gradle scripts) | 696 | — |
-| Python | 318 | — |
-| TOML | 208 | — |
-| SQL | 114 | — |
+| Kotlin | 40 385 | 34 804 |
+| Go | 16 090 | 21 063 |
+| Markdown | 4 058 | — |
+| Shell | 1 681 | 1 247 |
+| XML (resources) | 2 665 | 5 |
+| Protobuf | 1 644 | — |
+| Kotlin (Gradle scripts) | 707 | — |
+| TOML | 207 | — |
+| Python | 196 | — |
+| SQL | 121 | — |
 | YAML | 11 | — |
 | HTML | 5 | — |
 
-About **55 000 lines of application code and 52 000 lines of tests** (Kotlin, Go, Shell), plus 61 000 lines of documentation, specs and plans.
+About **58 000 lines of application code and 57 000 lines of tests** (Kotlin, Go, Shell), plus 4 000 lines of documentation, specs and plans.
 
 ## Development time
 
 | Repository | First commit | Last commit | Commits | Days with commits |
 |---|---|---|---:|---:|
-| otter-server | 2026-11-10 | 2026-11-30 | 207 | 14 |
-| otter-android | 2026-11-10 | 2026-11-30 | 326 | 14 |
-| otter-desktop | 2026-11-29 | 2026-11-29 | 49 | 1 |
-| otter-docs | 2026-11-12 | 2026-11-30 | 120 | 12 |
+| otter-server | 2026-11-10 | 2026-12-03 | 223 | 16 |
+| otter-android | 2026-11-10 | 2026-12-03 | 344 | 16 |
+| otter-desktop | 2026-11-29 | 2026-11-30 | 62 | 2 |
 
-From the first to the latest commit: **21 calendar days** (2026-11-10 → 2026-11-30), of which **14** had commits; **702 commits** in 4 repositories.
+From the first to the latest commit: **24 calendar days** (2026-11-10 → 2026-12-03), of which **16** had commits; **629 commits** in 3 repositories.
 <!-- stats:end -->
 
 The design discussion that produced the decisions log
