@@ -108,8 +108,9 @@ one other backup node, which is the case it must cover).
 - `LoginRequest` gains `uint32 app_version = 5` (version code) and `ClientKind client = 6` (`PHONE = 1`,
   `DESKTOP = 2`). Unsigned, information only. Older apps send nothing → counted as "unknown".
 - The node keeps, per account, the last `(client, app_version)` seen at login (memory plus a small table so a restart
-  doesn't lose it), and exposes only counts: `otter-node status` and `status.json` gain
-  `apps: phone 24×3 23×1 unknown×1; desktop 2×1`; `/metrics` gains `otter_app_versions{client,version}` gauges.
+  doesn't lose it), and exposes only counts: `otter-node status --line` gains
+  `apps=phone:24×3,23×1,?×1;desktop:2×1` (`?` = no version reported) and `status.json` an `apps` list
+  (client, version, count); `/metrics` gains `otter_app_versions{client,version}` gauges.
   `status.sh` prints the line per node. Entries older than 30 days drop out.
 - Phone: if the verified manifest has `min_app_version` > own version code, the chat list shows a non-dismissable
   strip «Приложение устарело для этой сети» with «Обновить» (opens the existing news APK update flow; hidden when no

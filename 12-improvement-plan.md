@@ -74,16 +74,20 @@ written before M1 and have drifted. One pass, split by document, each commit che
 
 ### B1. Security and correctness (small, do first)
 
+**Done in M17** (server 0.14.0, app 0.20.0 (24), 2026-12-01; D163–D169): B1.1–B1.8. B1.4 was built as a per-phone source
+sent by the relay in `PeerTunnelOpen.source` (no PROXY header), B1.5 as a proof of storage (nonce digest) rather than
+a second `PeerHolds`, B1.6 for every new or changed password plus a one-time «Обновите защиту копии» prompt.
+
 | # | Item | Source | Size |
 |---|---|---|---|
-| B1.1 | **Signed prekey rotation** (new signed prekey every 7 days, keep the old one 30 days for in-flight sessions; restore and re-key paths) — the doc already promises it | 02:392, ✔ code | S, app only |
-| B1.2 | **Bounded WebSocket frames on the phone**: a hostile node can make OkHttp buffer one huge frame; own frame reader or size-checked socket | D93, 04:186 | M, app |
-| B1.3 | **App-version gate**: `otter-admin manifest sign --min-app`, and nodes report counts of app versions seen at login, so the v2 cut-over and future gates aren't checked phone by phone | D110, 08:389 | S, server + admin |
-| B1.4 | Restore tunnel: PROXY-header source so one guesser can't throttle every restore through the domestic node | D105, D114 | S, server |
-| B1.5 | `no_backups` handoff waits for a second confirmation (or re-checks by `blob.get`) before deleting | D113, 04:252 | S, server |
-| B1.6 | Move the backup to the stronger Argon2 profile on the next password change | 04:149 | S, app |
-| B1.7 | `otter-admin user list` flags invite chains created before the inviter's revocation / rights withdrawal (backdated invites) | D100, 04:215 | S, admin |
-| B1.8 | Emergency runbook for a leaked or lost network key (what can be re-signed, what needs re-inviting) | 08:293 | docs |
+| B1.1 ✔ done (M17) | **Signed prekey rotation** (new signed prekey every 7 days, keep the old one 30 days for in-flight sessions; restore and re-key paths) — the doc already promises it | 02:392, ✔ code | S, app only |
+| B1.2 ✔ done (M17) | **Bounded WebSocket frames on the phone**: a hostile node can make OkHttp buffer one huge frame; own frame reader or size-checked socket | D93, 04:186 | M, app |
+| B1.3 ✔ done (M17) | **App-version gate**: `otter-admin manifest sign --min-app`, and nodes report counts of app versions seen at login, so the v2 cut-over and future gates aren't checked phone by phone | D110, 08:389 | S, server + admin |
+| B1.4 ✔ done (M17) | Restore tunnel: PROXY-header source so one guesser can't throttle every restore through the domestic node | D105, D114 | S, server |
+| B1.5 ✔ done (M17) | `no_backups` handoff waits for a second confirmation (or re-checks by `blob.get`) before deleting | D113, 04:252 | S, server |
+| B1.6 ✔ done (M17) | Move the backup to the stronger Argon2 profile on the next password change | 04:149 | S, app |
+| B1.7 ✔ done (M17) | `otter-admin user list` flags invite chains created before the inviter's revocation / rights withdrawal (backdated invites) | D100, 04:215 | S, admin |
+| B1.8 ✔ done (M17) | Emergency runbook for a leaked or lost network key (what can be re-signed, what needs re-inviting) | 08:293 | docs |
 
 ### B2. Operations (owner's admin machine; report only, never changes server settings)
 
@@ -150,7 +154,7 @@ written before M1 and have drifted. One pass, split by document, each commit che
 ## Suggested order
 
 1. **DOC1** — Part A1 + A3 (one docs session; A2 alongside).
-2. **M17 security pass** — B1.1–B1.7 (app 0.20.0, server 0.14.0; small, tested each with a hostile node).
+2. **M17 security pass** — B1.1–B1.8 (app 0.20.0, server 0.14.0; small, tested each with a hostile node) — **done 2026-12-01** (D163–D169).
 3. **DSK3** — desktop installers and updates (already planned; needs server 0.14.0, can share the release with M17).
 4. **Ops pass** — B2 (scripts only, no server behaviour change).
 5. Features from B3 in the owner's order — suggested: voice messages → albums → in-chat search → reactions/edit.

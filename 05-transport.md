@@ -93,7 +93,7 @@ message Manifest {
   int64  issued_ms   = 2;
   bytes  network_pub = 3;
   repeated NodeInfo nodes = 4;
-  uint32 min_app_version  = 5;
+  uint32 min_app_version  = 5;   // phones below it show a banner (otter-admin manifest sign --min-app, M17, D165)
   repeated bytes news_keys = 6;      // Ed25519 keys allowed to sign announcements (M6.5, D65)
   int64  sig_v1_until_ms = 7;        // v1 record signatures valid only for created_ms < this; 0 = for all (M9.3, D109)
   repeated bytes founding_members = 8; // accounts admitted without an invite chain (M9.2, D100)
