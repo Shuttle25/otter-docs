@@ -1,6 +1,6 @@
 # OtterMSG — project overview
 
-*State as of 2026-12-03.* A one-page description of the messenger: what it is, how it protects messages, what already
+*State as of 2026-12-05.* A one-page description of the messenger: what it is, how it protects messages, what already
 works, which platforms it runs on, how big the code is and how long it took. The design documents
 ([00](00-decisions.md)–[11](11-deployment.md)) hold the details; this page only summarises them.
 
@@ -82,6 +82,12 @@ Milestones are listed in the [roadmap](09-roadmap.md); everything below is built
 - Contact profile and per-chat «Вложения»: photos, files, links and places.
 - Photo editor before sending: crop (free, original, 1:1, 4:3, 3:4, 16:9), rotate and mirror; the edit is applied once
   to the full-size photo and the result carries no metadata.
+
+**Look and feel**
+
+- One Otter palette across every screen in light and dark; Settings grouped into «Общие», «Приватность», «Данные»,
+  «Звонки» and «Сеть»; the message menu opens at the message with icons; captions under call buttons; one search field
+  and icon empty states.
 - Pinned messages (for both or only for me) with a strip and a list; end-to-end encrypted profile photos.
 - «Новости Выдры»: signed announcements from the network owner and in-app APK updates served by the nodes.
 
@@ -101,8 +107,8 @@ Milestones are listed in the [roadmap](09-roadmap.md); everything below is built
   per-user quotas and per-IP limits, release pipeline for the APK and news; per-version app counts in node status, a
   soft minimum-app-version banner, and flags for backdated invites.
 
-**In progress / planned next:** design polish across all screens (M18), desktop installers and updates (DSK3). Group calls and
-multi-device accounts are V2 ideas.
+**In progress / planned next:** desktop installers and updates (DSK3). Group calls and multi-device accounts are V2
+ideas.
 
 ## Supported platforms
 
@@ -139,15 +145,15 @@ Room schema JSON) is shown but not counted. This section and «Development time�
 
 | Language | Code | Tests | Total |
 |---|---:|---:|---:|
-| Kotlin | 27 871 | 27 641 | 55 512 |
-| XML (resources) | 1 625 | 5 | 1 630 |
-| Markdown | 1 270 | — | 1 270 |
+| Kotlin | 28 157 | 29 025 | 57 182 |
+| XML (resources) | 1 671 | 5 | 1 676 |
+| Markdown | 1 316 | — | 1 316 |
 | Protobuf | 822 | — | 822 |
-| Kotlin (Gradle scripts) | 607 | — | 607 |
+| Kotlin (Gradle scripts) | 612 | — | 612 |
 | Python | 196 | — | 196 |
 | Shell | 129 | — | 129 |
 | TOML | 128 | — | 128 |
-| **Total** | **32 648** | **27 646** | **60 294** |
+| **Total** | **33 031** | **29 030** | **62 061** |
 | *Generated JSON (not counted)* | *15 440* | | |
 
 ### otter-desktop — desktop client
@@ -161,34 +167,45 @@ Room schema JSON) is shown but not counted. This section and «Development time�
 | TOML | 41 | — | 41 |
 | **Total** | **15 630** | **7 163** | **22 793** |
 
+### otter-docs — design documents, specs and plans
+
+| Language | Code | Tests | Total |
+|---|---:|---:|---:|
+| Markdown | 58 539 | — | 58 539 |
+| Python | 122 | — | 122 |
+| Shell | 118 | — | 118 |
+| TOML | 3 | — | 3 |
+| **Total** | **58 782** | **0** | **58 782** |
+
 ### All repositories
 
 | Language | Code | Tests |
 |---|---:|---:|
-| Kotlin | 40 385 | 34 804 |
+| Kotlin | 40 671 | 36 188 |
+| Markdown | 62 643 | — |
 | Go | 16 090 | 21 063 |
-| Markdown | 4 058 | — |
-| Shell | 1 681 | 1 247 |
-| XML (resources) | 2 665 | 5 |
+| Shell | 1 799 | 1 247 |
+| XML (resources) | 2 711 | 5 |
 | Protobuf | 1 644 | — |
-| Kotlin (Gradle scripts) | 707 | — |
-| TOML | 207 | — |
-| Python | 196 | — |
+| Kotlin (Gradle scripts) | 712 | — |
+| Python | 318 | — |
+| TOML | 210 | — |
 | SQL | 121 | — |
 | YAML | 11 | — |
 | HTML | 5 | — |
 
-About **58 000 lines of application code and 57 000 lines of tests** (Kotlin, Go, Shell), plus 4 000 lines of documentation, specs and plans.
+About **59 000 lines of application code and 58 000 lines of tests** (Kotlin, Go, Shell), plus 63 000 lines of documentation, specs and plans.
 
 ## Development time
 
 | Repository | First commit | Last commit | Commits | Days with commits |
 |---|---|---|---:|---:|
 | otter-server | 2026-11-10 | 2026-12-03 | 223 | 16 |
-| otter-android | 2026-11-10 | 2026-12-03 | 344 | 16 |
+| otter-android | 2026-11-10 | 2026-12-05 | 361 | 17 |
 | otter-desktop | 2026-11-29 | 2026-11-30 | 62 | 2 |
+| otter-docs | 2026-11-12 | 2026-12-05 | 133 | 15 |
 
-From the first to the latest commit: **24 calendar days** (2026-11-10 → 2026-12-03), of which **16** had commits; **629 commits** in 3 repositories.
+From the first to the latest commit: **26 calendar days** (2026-11-10 → 2026-12-05), of which **17** had commits; **779 commits** in 4 repositories.
 <!-- stats:end -->
 
 The design discussion that produced the decisions log
